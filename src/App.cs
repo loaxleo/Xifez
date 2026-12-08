@@ -26,7 +26,7 @@ namespace XifezApp
 {
     static class App
     {
-        public const string Version = "1.4.1";
+        public const string Version = "1.4.2";
         public const string Name = "Xifez";
         public const string Repo = "loaxleo/Xifez";
         public static readonly string Exe = Application.ExecutablePath;
@@ -1246,6 +1246,7 @@ namespace XifezApp
         readonly List<Spot> spots = new List<Spot>();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 30 };
         readonly Bitmap[] faces = new Bitmap[4];            // Augen offen ohne Pupillen, halb zu, fast zu, schlafend
+        Bitmap mini;                                        // kleines Kreuz fuer die Seitenliste
         double lookX, lookY;                                // Blick, -1 bis 1
         readonly NotifyIcon tray = new NotifyIcon();
         string page = "", hover, down, version = "v" + App.Version, lastState, lastHint;
@@ -1324,6 +1325,15 @@ namespace XifezApp
         {
             try
             {
+                if (mini != null) mini.Dispose();
+                mini = new Bitmap(S(24), S(24), PixelFormat.Format32bppPArgb);
+                using (var sheet = new Bitmap(App.InDir("xifez.png")))
+                using (Graphics g = Graphics.FromImage(mini))
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    Theme.Tint(g, sheet, new Rectangle(0, 0, S(24), S(24)), new Rectangle(34, 4 * 180 + 34, 112, 112));
+                }
                 using (var sheet = new Bitmap(App.InDir("gesicht.png")))
                     for (int i = 0; i < 4; i++)
                     {
@@ -1757,13 +1767,13 @@ namespace XifezApp
         void Where(Graphics g, int m, int w)
         {
             int y = S(76), gap = S(44);
-            Toggle(g, "Überall", m, w, y, Guard.Everywhere, delegate { Guard.Everywhere = !Guard.Everywhere; });
+            Toggle(g, "Überall wachen", m, w, y, Guard.Everywhere, delegate { Guard.Everywhere = !Guard.Everywhere; });
             string net = Guard.Network;
             if (net == null) Label(g, "Kein Netzwerk", m, y + gap, w - 2 * m, true);
             else
             {
                 bool on = Guard.LoadSites().IsSchool(net);
-                Toggle(g, net, m, w, y + gap, on, delegate { Guard.AllowWifi(net, !on); });
+                Toggle(g, "Wachen in " + net, m, w, y + gap, on, delegate { Guard.AllowWifi(net, !on); });
             }
             Toggle(g, "Am Beamer schlafen", m, w, y + 2 * gap, !Guard.Flag("beamer"), delegate { Guard.Flip("beamer"); });
             bool auto = Autostart.On;
@@ -1807,10 +1817,21 @@ namespace XifezApp
             foreach (string host in recent)
             {
                 string site = host;
-                bool on = s.Of(site) == Kind.Allowed;
-                Add("s" + site, new Rectangle(m, y - S(20), w - 2 * m, S(40)), delegate { Guard.Allow(site, !on); });
-                TextRenderer.DrawText(g, site, Theme.Normal, new Rectangle(m, y - S(20), w - 2 * m - S(50), S(40)), p.Text, Lft);
-                Switch(g, w - m, y, on);
+                // Kreuz = geht zu, Haken = bleibt offen; Klick auf die Zeile wechselt
+                Kind kind = s.Of(site);
+                int limit = kind == Kind.Social ? Guard.Social[Guard.SocialIndex] : Guard.Other[Guard.OtherIndex];
+                bool allowed = kind == Kind.Allowed, open = allowed || limit < 0;
+                string id = "s" + site, what = open ? "bleibt offen" : limit < 60 ? "geht sofort zu" : "geht nach " + Limit(limit) + " zu";
+                var r = new Rectangle(m - S(10), y - S(20), w - 2 * m + S(20), S(40));
+                if (Add(id, r, delegate { Guard.Allow(site, !allowed); }))
+                    using (GraphicsPath q = Theme.Round(r, S(12))) using (var b = new SolidBrush(down == id ? p.FaceOn : p.Face)) g.FillPath(b, q);
+                int icon = w - m - S(24), tw = TextRenderer.MeasureText(g, what, Theme.Small, Size.Empty, Base).Width + S(2);
+                TextRenderer.DrawText(g, what, Theme.Small, new Rectangle(icon - S(8) - tw, y - S(20), tw, S(40)), open ? p.Muted : p.Text, Rgt);
+                Label(g, site, m, y, icon - S(16) - tw - m, false);
+                if (!open && mini != null) g.DrawImageUnscaled(mini, icon, y - S(12));
+                else if (open)
+                    using (var pen = new Pen(p.Muted, 2f * Theme.Scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                        g.DrawLines(pen, new[] { new PointF(icon + S(6), y + S(0.5f)), new PointF(icon + S(10.5f), y + S(5)), new PointF(icon + S(18), y - S(5)) });
                 y += S(44);
             }
             Link(g, "Alle Seiten", new Rectangle(w / 2 - S(60), ClientSize.Height - S(50), S(120), S(40)), delegate
