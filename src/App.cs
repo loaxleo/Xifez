@@ -26,7 +26,7 @@ namespace XifezApp
 {
     static class App
     {
-        public const string Version = "1.4.0";
+        public const string Version = "1.4.1";
         public const string Name = "Xifez";
         public const string Repo = "loaxleo/Xifez";
         public static readonly string Exe = Application.ExecutablePath;
@@ -101,6 +101,30 @@ namespace XifezApp
     static class Native
     {
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
+
+        static readonly uint Me = (uint)Process.GetCurrentProcess().Id;
+        public static bool Mine(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p == Me; }
+
+        // vorderstes Fenster; liegt Xifez selbst vorne, zaehlt das Fenster dahinter
+        public static IntPtr Front()
+        {
+            IntPtr h = GetForegroundWindow();
+            if (h == IntPtr.Zero || !Mine(h)) return h;
+            for (int i = 0; i < 500 && h != IntPtr.Zero; i++)
+            {
+                h = GetWindow(h, 2);
+                if (h == IntPtr.Zero || Mine(h) || !IsWindowVisible(h) || IsIconic(h) || Title(h).Length == 0) continue;
+                int cloaked;
+                if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) continue;
+                return h;
+            }
+            return IntPtr.Zero;
+        }
         [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int max);
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -151,6 +175,7 @@ namespace XifezApp
     {
         public IntPtr Window;
         public string Host, Title, Url;
+        public AutomationElement Tab;
         public Kind Kind;
     }
 
@@ -211,7 +236,7 @@ namespace XifezApp
         // Seite im Vordergrund oder null
         public Page Current()
         {
-            IntPtr h = Native.GetForegroundWindow();
+            IntPtr h = Native.Front();
             if (h == IntPtr.Zero || !IsBrowser(h)) return null;
             if (h != window) { window = h; address = null; lastHost = null; lastTitle = null; nextSearch = DateTime.MinValue; }
             string title = Native.Title(h), host = null;
@@ -255,15 +280,16 @@ namespace XifezApp
             return null;
         }
 
-        static bool Alive(AutomationElement tab)
+        public static bool Alive(AutomationElement tab)
         {
             try { return !tab.Current.BoundingRectangle.IsEmpty; } catch (Exception) { return false; }
         }
 
         // Schliesst genau diesen Tab. Nur, wenn er noch aktiv ist und das Fenster vorne liegt.
-        public static void Close(IntPtr h, AutomationElement tab, string title)
+        // "same" prueft die Adresse, nicht den Titel: "(1) Instagram" aendert sich staendig.
+        public static void Close(IntPtr h, AutomationElement tab, Func<bool> same)
         {
-            if (Native.GetForegroundWindow() != h) return;
+            if (Native.Front() != h || !same()) return;
             if (tab != null)
             {
                 try
@@ -285,14 +311,16 @@ namespace XifezApp
                         for (int i = 0; i < 8; i++)
                         {
                             Thread.Sleep(80);
-                            if (!Alive(tab) || Native.Title(h) != title) return;
+                            if (!Alive(tab) || !same()) return;
                         }
                     }
                 }
                 catch (Exception ex) { App.Log("schliessen", ex); if (!Alive(tab)) return; }
             }
             // Ersatzweg: Strg+W, aber nur ins richtige Fenster mit derselben Seite
-            if (Native.GetForegroundWindow() != h || Native.Title(h) != title) return;
+            if (Native.Front() != h || !same()) return;
+            if (Native.GetForegroundWindow() != h) { Native.SetForegroundWindow(h); Thread.Sleep(120); }
+            if (Native.GetForegroundWindow() != h) return;
             Native.keybd_event(0x11, 0, 0, UIntPtr.Zero);
             Native.keybd_event(0x57, 0, 0, UIntPtr.Zero);
             Native.keybd_event(0x57, 0, 2, UIntPtr.Zero);
@@ -705,6 +733,22 @@ namespace XifezApp
             }
         }
 
+        public static void AddSocial(string host)
+        {
+            lock (fileLock)
+            {
+                try
+                {
+                    var l = new List<string>(File.ReadAllLines(SitesFile, Encoding.UTF8));
+                    int at = l.FindIndex(delegate(string x) { return x.Trim().ToLowerInvariant().StartsWith("[social"); });
+                    if (at < 0) { l.Add("[Social Media]"); at = l.Count - 1; }
+                    l.Insert(at + 1, host);
+                    File.WriteAllLines(SitesFile, l.ToArray(), new UTF8Encoding(false));
+                }
+                catch (Exception ex) { App.Log("social", ex); }
+            }
+        }
+
         public static void AllowWifi(string network, bool on)
         {
             LoadSites();
@@ -788,11 +832,11 @@ namespace XifezApp
                     counter.Reset(p.Host);
                     Remember(p.Host);
                     p.Kind = kind;
-                    Attack(p);
+                    Attack(p, browser);
                     // bleibt die Seite trotzdem offen ("Seite verlassen?"), eine Minute Ruhe geben
                     Thread.Sleep(800);
                     Page after = browser.Current();
-                    if (after != null && after.Window == p.Window && after.Title == p.Title) snooze[p.Host] = DateTime.Now.AddMinutes(1);
+                    if (after != null && after.Window == p.Window && after.Host == p.Host && (p.Tab != null ? Browser.Alive(p.Tab) : after.Title == p.Title)) snooze[p.Host] = DateTime.Now.AddMinutes(1);
                     else if (p.Kind == Kind.Other && Closed != null) Closed(p);
                 }
                 catch (Exception ex) { App.Log("waechter", ex); }
@@ -844,13 +888,17 @@ namespace XifezApp
             return pic;
         }
 
-        static void Attack(Page p)
+        static void Attack(Page p, Browser browser)
         {
             lock (playLock)
             {
                 AutomationElement tab; Rectangle scr, r, cover; Color strip;
                 using (Bitmap pic = Locate(p, out tab, out scr, out r, out cover, out strip))
-                    Stage.Play(NextAct(p.Host), r, cover, scr, pic, strip, delegate { if (Awake) Browser.Close(p.Window, tab, p.Title); });
+                    Stage.Play(NextAct(p.Host), r, cover, scr, pic, strip, delegate
+                    {
+                        p.Tab = tab;
+                        if (Awake) Browser.Close(p.Window, tab, delegate { Page q = browser.Current(); return q != null && q.Window == p.Window && q.Host == p.Host; });
+                    });
             }
         }
 
@@ -1848,6 +1896,8 @@ namespace XifezApp
         {
             if (Settings.Int("liste", 1) < 2) { Guard.Allow("uzh.ch", true); Settings.Set("liste", "2"); }
             if (Settings.Int("liste", 1) < 3) { Guard.MergeSites(); Settings.Set("liste", "3"); }
+            // Instagram steht in keiner Liste mehr: wieder zu Social Media
+            if (Settings.Int("liste", 1) < 4) { if (Guard.LoadSites().Of("instagram.com") == Kind.Other) Guard.AddSocial("instagram.com"); Settings.Set("liste", "4"); }
             if (Settings.Get("am1", "") + Settings.Get("am2", "") + Settings.Get("pm1", "") + Settings.Get("pm2", "") != "" && Settings.Get("plan0", "") == "")
                 for (int i = 0; i < 5; i++)
                     Guard.SavePlan(i, Day.Parse("1;" + Settings.Int("am1", 480) + "-" + Settings.Int("am2", 720) + ";" + Settings.Int("pm1", 780) + "-" + Settings.Int("pm2", 1020)));
