@@ -1,0 +1,1703 @@
+﻿// Xifez (Zefix rueckwaerts) - ein Kreuz rollt herein und schliesst Tabs, die nichts mit der PH zu tun haben.
+// Wird beim Installieren auf dem PC gebaut (C# 5, .NET Framework 4).
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Automation;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+[assembly: AssemblyTitle("Xifez")]
+[assembly: AssemblyProduct("Xifez")]
+[assembly: AssemblyCompany("loaleo")]
+
+namespace XifezApp
+{
+    static class App
+    {
+        public const string Version = "1.2.0";
+        public const string Name = "Xifez";
+        public const string Repo = "loaxleo/Xifez";
+        public static readonly string Exe = Application.ExecutablePath;
+        public static readonly string Dir = Path.GetDirectoryName(Application.ExecutablePath);
+        public static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name);
+        public static string InDir(string f) { return Path.Combine(Dir, f); }
+        public static string InData(string f) { return Path.Combine(Data, f); }
+
+        static readonly object logLock = new object();
+        public static void Log(string where, Exception ex)
+        {
+            try
+            {
+                lock (logLock)
+                {
+                    Directory.CreateDirectory(Data);
+                    string f = InData("protokoll.txt");
+                    if (File.Exists(f) && new FileInfo(f).Length > 200000) File.Delete(f);
+                    File.AppendAllText(f, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + where + ": " + ex.GetType().Name + " " + ex.Message + "\r\n", Encoding.UTF8);
+                }
+            }
+            catch { }
+        }
+    }
+
+    static class Settings
+    {
+        static Dictionary<string, string> all;
+        static readonly object gate = new object();
+        static string FilePath { get { return App.InData("einstellungen.ini"); } }
+
+        static void Load()
+        {
+            if (all != null) return;
+            all = new Dictionary<string, string>();
+            try
+            {
+                foreach (string l in File.ReadAllLines(FilePath, Encoding.UTF8))
+                {
+                    int i = l.IndexOf('=');
+                    if (i > 0) all[l.Substring(0, i)] = l.Substring(i + 1);
+                }
+            }
+            catch { }
+        }
+
+        public static string Get(string key, string def)
+        {
+            lock (gate) { Load(); string v; return all.TryGetValue(key, out v) ? v : def; }
+        }
+
+        public static int Int(string key, int def) { int v; return int.TryParse(Get(key, ""), out v) ? v : def; }
+
+        public static void Set(string key, string value)
+        {
+            lock (gate)
+            {
+                Load();
+                all[key] = value;
+                try
+                {
+                    Directory.CreateDirectory(App.Data);
+                    var sb = new StringBuilder();
+                    foreach (var kv in all) sb.Append(kv.Key).Append('=').Append(kv.Value).Append("\r\n");
+                    File.WriteAllText(FilePath, sb.ToString(), new UTF8Encoding(false));
+                }
+                catch (Exception ex) { App.Log("einstellungen", ex); }
+            }
+        }
+    }
+
+    static class Native
+    {
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int max);
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+        [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
+        [DllImport("user32.dll")] public static extern bool ReleaseCapture();
+        [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
+        [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
+        [DllImport("dwmapi.dll")] public static extern int DwmFlush();
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref POINT pos, ref SIZE size, IntPtr src, ref POINT srcPos, int key, ref BLEND blend, int flags);
+        [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
+        [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
+        [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+        [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr o);
+        [DllImport("gdi32.dll")] public static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFOHEADER bi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+
+        [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+        [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; public POINT(int x, int y) { X = x; Y = y; } }
+        [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int W, H; public SIZE(int w, int h) { W = w; H = h; } }
+        [StructLayout(LayoutKind.Sequential, Pack = 1)] public struct BLEND { public byte Op, Flags, Alpha, Format; }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct BITMAPINFOHEADER
+        {
+            public int Size, Width, Height; public short Planes, BitCount;
+            public int Compression, SizeImage, XPels, YPels, ClrUsed, ClrImportant;
+        }
+
+        public static string Title(IntPtr h)
+        {
+            var sb = new StringBuilder(512);
+            GetWindowText(h, sb, sb.Capacity);
+            return sb.ToString();
+        }
+    }
+
+    // ==========================================================================
+    // Browser: Adresse lesen, Tab finden, Tab schliessen (Windows-Bedienungshilfen)
+    // ==========================================================================
+    class Page
+    {
+        public IntPtr Window;
+        public string Host, Title;
+    }
+
+    class Browser
+    {
+        static readonly HashSet<string> Known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "brave", "chrome", "msedge", "firefox", "vivaldi", "opera", "chromium", "zen", "librewolf" };
+
+        IntPtr window;
+        AutomationElement address;
+        string lastTitle, lastHost;
+        DateTime nextSearch = DateTime.MinValue;
+
+        static bool IsBrowser(IntPtr h)
+        {
+            uint pid;
+            Native.GetWindowThreadProcessId(h, out pid);
+            try { using (Process p = Process.GetProcessById((int)pid)) return Known.Contains(p.ProcessName); }
+            catch { return false; }
+        }
+
+        // Elemente der Browser-Leiste, ohne in die Webseite selbst hineinzugehen
+        static List<AutomationElement> Find(AutomationElement root, ControlType type)
+        {
+            var found = new List<AutomationElement>();
+            var queue = new Queue<KeyValuePair<AutomationElement, int>>();
+            queue.Enqueue(new KeyValuePair<AutomationElement, int>(root, 0));
+            TreeWalker walk = TreeWalker.ControlViewWalker;
+            int seen = 0;
+            while (queue.Count > 0 && seen < 900)
+            {
+                var item = queue.Dequeue();
+                AutomationElement c;
+                try { c = walk.GetFirstChild(item.Key); } catch (Exception) { continue; }
+                while (c != null && seen < 900)
+                {
+                    seen++;
+                    try
+                    {
+                        ControlType t = c.Current.ControlType;
+                        if (t == type) found.Add(c);
+                        if (t != ControlType.Document && t != ControlType.TabItem && item.Value < 16)
+                            queue.Enqueue(new KeyValuePair<AutomationElement, int>(c, item.Value + 1));
+                    }
+                    catch (Exception) { }
+                    try { c = walk.GetNextSibling(c); } catch (Exception) { c = null; }
+                }
+            }
+            return found;
+        }
+
+        static string Value(AutomationElement e)
+        {
+            object p;
+            return e.TryGetCurrentPattern(ValuePattern.Pattern, out p) ? ((ValuePattern)p).Current.Value : null;
+        }
+
+        // Seite im Vordergrund oder null
+        public Page Current()
+        {
+            IntPtr h = Native.GetForegroundWindow();
+            if (h == IntPtr.Zero || !IsBrowser(h)) return null;
+            if (h != window) { window = h; address = null; lastHost = null; lastTitle = null; nextSearch = DateTime.MinValue; }
+            string title = Native.Title(h), host = null;
+            bool typing = false, read = false;
+            try
+            {
+                if (address == null && DateTime.Now >= nextSearch)
+                {
+                    nextSearch = DateTime.Now.AddSeconds(3);
+                    double best = 0;
+                    foreach (AutomationElement e in Find(AutomationElement.FromHandle(h), ControlType.Edit))
+                    {
+                        System.Windows.Rect r = e.Current.BoundingRectangle;
+                        if (!r.IsEmpty && r.Width > best) { best = r.Width; address = e; }     // die Adressleiste ist das breiteste Feld
+                    }
+                }
+                if (address != null)
+                {
+                    typing = address.Current.HasKeyboardFocus;
+                    if (!typing) { host = Sites.Host(Value(address)); read = true; }
+                }
+            }
+            catch (Exception) { address = null; }
+            // Vollbild oder Cursor in der Adressleiste: solange der Titel gleich ist, ist es dieselbe Seite
+            if (!read) host = title == lastTitle ? lastHost : null;
+            else { lastTitle = title; lastHost = host; }
+            return new Page { Window = h, Host = host, Title = title };
+        }
+
+        public static AutomationElement ActiveTab(IntPtr h)
+        {
+            try
+            {
+                foreach (AutomationElement e in Find(AutomationElement.FromHandle(h), ControlType.TabItem))
+                {
+                    object p;
+                    if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p) && ((SelectionItemPattern)p).Current.IsSelected) return e;
+                }
+            }
+            catch (Exception ex) { App.Log("tab", ex); }
+            return null;
+        }
+
+        static bool Alive(AutomationElement tab)
+        {
+            try { return !tab.Current.BoundingRectangle.IsEmpty; } catch (Exception) { return false; }
+        }
+
+        // Schliesst genau diesen Tab. Nur, wenn er noch aktiv ist und das Fenster vorne liegt.
+        public static void Close(IntPtr h, AutomationElement tab, string title)
+        {
+            if (Native.GetForegroundWindow() != h) return;
+            if (tab != null)
+            {
+                try
+                {
+                    object p;
+                    if (!tab.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p) || !((SelectionItemPattern)p).Current.IsSelected) return;
+                    // der Knopf ganz rechts im Tab ist das Schliessen-Kreuz (links davon kann der Ton-Knopf sein)
+                    AutomationElement button = null;
+                    double right = 0;
+                    foreach (AutomationElement b in Find(tab, ControlType.Button))
+                    {
+                        System.Windows.Rect r = b.Current.BoundingRectangle;
+                        if (!r.IsEmpty && r.Right > right) { right = r.Right; button = b; }
+                    }
+                    System.Windows.Rect tr = tab.Current.BoundingRectangle;
+                    if (button != null && tr.Width > tr.Height * 2.5 && right > tr.Right - tr.Height && button.TryGetCurrentPattern(InvokePattern.Pattern, out p))
+                    {
+                        ((InvokePattern)p).Invoke();
+                        for (int i = 0; i < 8; i++)
+                        {
+                            Thread.Sleep(80);
+                            if (!Alive(tab) || Native.Title(h) != title) return;
+                        }
+                    }
+                }
+                catch (Exception ex) { App.Log("schliessen", ex); if (!Alive(tab)) return; }
+            }
+            // Ersatzweg: Strg+W, aber nur ins richtige Fenster mit derselben Seite
+            if (Native.GetForegroundWindow() != h || Native.Title(h) != title) return;
+            Native.keybd_event(0x11, 0, 0, UIntPtr.Zero);
+            Native.keybd_event(0x57, 0, 0, UIntPtr.Zero);
+            Native.keybd_event(0x57, 0, 2, UIntPtr.Zero);
+            Native.keybd_event(0x11, 0, 2, UIntPtr.Zero);
+        }
+    }
+
+    // ==========================================================================
+    // WLAN-Name ueber die Windows-Netzwerkliste (braucht keine Standort-Freigabe)
+    // ==========================================================================
+    static class Net
+    {
+        public static List<string> Connected()
+        {
+            var r = new List<string>();
+            try
+            {
+                Type t = Type.GetTypeFromCLSID(new Guid("DCB00C01-570F-4A9B-8D69-199FDBA5723B"));
+                dynamic m = Activator.CreateInstance(t);
+                foreach (dynamic n in m.GetNetworks(1)) r.Add((string)n.GetName());
+            }
+            catch (Exception ex) { App.Log("netzwerk", ex); }
+            return r;
+        }
+    }
+
+    // ==========================================================================
+    // Die Buehne: ein durchsichtiges Fenster ueber allem, durch das man hindurchklickt
+    // ==========================================================================
+    class Stage : Form
+    {
+        const int Cell = 180;                       // Bildgroesse im Bogen (10 x 10)
+        public int Act;
+        public Rectangle Tab, Screen0;              // in Bildschirmpunkten
+        public Rectangle Cover;                     // der echte Tab, kann schmaler sein (eingeklappt)
+        public Bitmap Picture;                      // Bild des Tabs
+        public Color Strip = Color.Empty;           // deckt den echten Tab zu, bis er weg ist
+        public Action OnImpact;                     // schliesst den echten Tab
+        double zoom = 1;                            // klein, normal, riesig
+        Bitmap sheet, canvas;
+        IntPtr dib, dc, old;
+        Rectangle dirty;
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams p = base.CreateParams;
+                p.ExStyle |= 0x80000 | 0x20 | 0x8 | 0x80 | 0x8000000;   // LAYERED, TRANSPARENT, TOPMOST, TOOLWINDOW, NOACTIVATE
+                return p;
+            }
+        }
+
+        Stage()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+        }
+
+        // spielt eine Aktion in einem eigenen Thread und wartet, bis sie fertig ist
+        public static void Play(int act, Rectangle tab, Rectangle cover, Rectangle screen, Bitmap picture, Color strip, Action onImpact)
+        {
+            var th = new Thread(delegate()
+            {
+                try
+                {
+                    using (var s = new Stage { Act = act, Tab = tab, Cover = cover, Screen0 = screen, Picture = picture, Strip = strip, OnImpact = onImpact }) s.Run();
+                }
+                catch (Exception ex) { App.Log("buehne", ex); }
+            });
+            th.SetApartmentState(ApartmentState.STA);
+            th.IsBackground = true;
+            th.Start();
+            th.Join();
+        }
+
+        // Platz und Richtung: kommt von der naeheren Seite. Ist dort kein Platz zum Stehen,
+        // rutscht der Tab ein Stueck in die Seite hinein.
+        static Space MakeSpace(Rectangle tab, Rectangle scr, double k, out bool mirror, out double shift, int act)
+        {
+            double left = (tab.Left - scr.Left) / k, right = (scr.Right - tab.Right) / k;
+            const double need = 92;
+            mirror = right < left;
+            if (mirror) { double h = left; left = right; right = h; }
+            shift = Math.Max(0, need - left);
+            var s = new Space { W = tab.Width / k };
+            s.Left = s.L - left - shift;
+            s.Right = s.R + right - shift;
+            return s;
+        }
+
+        void Run()
+        {
+            zoom = new[] { 0.7, 1, 1.8 }[Math.Max(0, Math.Min(2, Settings.Int("groesse", 1)))];
+            double k = Math.Max(0.7, Tab.Height / 32.0) * zoom;
+            bool mirror; double shift;
+            int wide = (int)(Tab.Width * zoom);
+            Space sp = MakeSpace(new Rectangle(Tab.Left + (Tab.Width - wide) / 2, Tab.Top, wide, Tab.Height), Screen0, k, out mirror, out shift, Act);
+            // oben zu wenig Platz (Fenster maximiert): der Tab plumpst zuerst ein Stueck herunter
+            double above = (Tab.Bottom - Screen0.Top) / k;
+            double drop = Math.Max(0, Acts.Head[Act] - above);
+            sp.Below = (Screen0.Bottom - Tab.Bottom) / k - drop;
+            double ground = Tab.Bottom + drop * k, mid = Tab.Left + Tab.Width / 2.0 + (mirror ? -shift : shift) * k;
+
+            using (var img = new Bitmap(App.InDir("xifez.png")))
+            {
+                sheet = new Bitmap(img.Width, img.Height, PixelFormat.Format32bppPArgb);
+                using (Graphics g = Graphics.FromImage(sheet)) Theme.Tint(g, img, new Rectangle(0, 0, img.Width, img.Height), new Rectangle(0, 0, img.Width, img.Height));
+            }
+            MakeCanvas(Screen0.Width, Screen0.Height);
+            Location = Screen0.Location;
+            IntPtr hwnd = Handle;
+            bool shown = false, hit = false;
+            double start = Acts.Start(Act, sp), hitTime = 0;
+            Stopwatch w = Stopwatch.StartNew();
+            while (true)
+            {
+                double t = start + w.Elapsed.TotalSeconds;
+                Pose p = Acts.At(Act, t, sp);
+                if (!hit && t >= Acts.Impact[Act])
+                {
+                    hit = true; hitTime = t;
+                    if (OnImpact != null) { Action a = OnImpact; ThreadPool.QueueUserWorkItem(delegate { try { a(); } catch (Exception ex) { App.Log("treffer", ex); } }); }
+                }
+                if (Acts.Done(Act, t, p, sp, above + drop)) break;
+                using (Graphics g = Graphics.FromImage(canvas)) Draw(g, p, t, k, drop, shift, mirror, ground, mid, sp, !hit || t < hitTime + 0.35);
+                Push(hwnd);
+                if (!shown) { Show(); shown = true; }
+                Application.DoEvents();
+                if (Native.DwmFlush() != 0) Thread.Sleep(12);
+            }
+        }
+
+        void Draw(Graphics g, Pose p, double t, double k, double drop, double shift, bool mirror, double ground, double mid, Space sp, bool cover)
+        {
+            g.ResetTransform();
+            g.CompositingMode = CompositingMode.SourceCopy;
+            using (var none = new SolidBrush(Color.FromArgb(0, 0, 0, 0))) if (!dirty.IsEmpty) g.FillRectangle(none, dirty);
+            g.CompositingMode = CompositingMode.SourceOver;
+            g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            RectangleF box = RectangleF.Empty;
+            int dir = mirror ? -1 : 1;
+            float ox = Screen0.Left, oy = Screen0.Top;
+
+            // der Tab faellt auf den Boden, mit kleinem Huepfer
+            double fall = Math.Max(0, Math.Min(1, (t - 0.05) / 0.4));
+            double bounce = fall < 0.6 ? (fall / 0.6) * (fall / 0.6) : 1 - 0.12 * Math.Sin(Math.PI * (fall - 0.6) / 0.4);
+            bool moved = t > 0.05;
+
+            if (cover && moved && Strip != Color.Empty && Act != Acts.Peek)
+            {
+                var r = new RectangleF(Cover.Left - ox, Cover.Top - oy, Cover.Width, Cover.Height);
+                using (var b = new SolidBrush(Strip)) g.FillRectangle(b, r);
+                box = r;
+            }
+            if (p.Tab.On && (moved || Strip == Color.Empty))
+            {
+                double cx = mid + dir * (p.Tab.X - shift * (1 - fall)) * k;
+                float grow = (float)(1 + (zoom - 1) * fall), tw = Tab.Width * grow, th = Tab.Height * grow;
+                double cy = ground - (p.Tab.Y + drop * (1 - bounce)) * k - th / 2 * p.Tab.SY;
+                g.TranslateTransform((float)cx - ox, (float)cy - oy);
+                g.RotateTransform((float)(dir * p.Tab.R));
+                g.ScaleTransform((float)p.Tab.SX, (float)p.Tab.SY);
+                // eingeklappter Tab: klappt beim Herausrutschen auf
+                float part = fall < 1 && Cover.Width < Tab.Width ? (Cover.Width + (Tab.Width - Cover.Width) * (float)fall) / Tab.Width : 1;
+                float from = Cover.Left > Tab.Left ? 1 - part : 0;
+                g.DrawImage(Picture, new RectangleF(-tw / 2 + tw * from, -th / 2, tw * part, th),
+                            new RectangleF(Picture.Width * from, 0, Picture.Width * part, Picture.Height), GraphicsUnit.Pixel);
+                g.ResetTransform();
+                float rad = (float)Math.Sqrt(tw * tw * p.Tab.SX * p.Tab.SX + th * th) / 2 + 2;
+                float vy = Math.Abs(p.Tab.R) < 0.01 ? th / 2 + 2 : rad;
+                box = Union(box, new RectangleF((float)cx - ox - rad, (float)cy - oy - vy, rad * 2, vy * 2));
+            }
+            foreach (Sprite s in p.Sprites)
+            {
+                if (s.X < sp.Left - 60 || s.X > sp.Right + 60) continue;
+                float x = (float)(mid + dir * (s.X - sp.C) * k) - ox, y = (float)(ground - s.Y * s.SY * k) - oy, c = (float)(100 * k);
+                g.TranslateTransform(x, y);
+                g.RotateTransform((float)(dir * s.R));
+                g.ScaleTransform((float)(dir * s.M * s.SX * s.S), (float)(s.SY * s.S));
+                g.DrawImage(sheet, new RectangleF(-c / 2, -c / 2, c, c), new RectangleF(s.F % 10 * Cell, s.F / 10 * Cell, Cell, Cell), GraphicsUnit.Pixel);
+                g.ResetTransform();
+                float q = (float)(c * 0.75 * s.S * Math.Max(s.SX, s.SY));
+                box = Union(box, new RectangleF(x - q, y - q, q * 2, q * 2));
+            }
+            foreach (Speck s in p.Specks)
+            {
+                float x = (float)(mid + dir * (s.X - sp.C) * k) - ox, y = (float)(ground - s.Y * k) - oy, c = (float)(6 * k);
+                g.TranslateTransform(x, y);
+                g.RotateTransform((float)s.R);
+                using (var b = new SolidBrush(Color.FromArgb(98, 101, 109))) g.FillRectangle(b, -c / 2, -c / 2, c, c);
+                g.ResetTransform();
+                box = Union(box, new RectangleF(x - c, y - c, c * 2, c * 2));
+            }
+            Rectangle now = Rectangle.Intersect(Rectangle.Ceiling(box), new Rectangle(0, 0, canvas.Width, canvas.Height));
+            if (now.Width < 1 || now.Height < 1) now = new Rectangle(0, 0, 1, 1);
+            now.Inflate(2, 2);
+            dirty = Rectangle.Intersect(now, new Rectangle(0, 0, canvas.Width, canvas.Height));
+        }
+
+        static RectangleF Union(RectangleF a, RectangleF b) { return a.IsEmpty ? b : RectangleF.Union(a, b); }
+
+        void MakeCanvas(int w, int h)
+        {
+            var bi = new Native.BITMAPINFOHEADER { Size = 40, Width = w, Height = -h, Planes = 1, BitCount = 32 };
+            IntPtr bits, screen = Native.GetDC(IntPtr.Zero);
+            dc = Native.CreateCompatibleDC(screen);
+            dib = Native.CreateDIBSection(dc, ref bi, 0, out bits, IntPtr.Zero, 0);
+            Native.ReleaseDC(IntPtr.Zero, screen);
+            if (dib == IntPtr.Zero) throw new Exception("Kein Speicher fuer die Buehne");
+            old = Native.SelectObject(dc, dib);
+            canvas = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, bits);
+        }
+
+        // zeigt nur den Ausschnitt, in dem etwas passiert
+        void Push(IntPtr hwnd)
+        {
+            var pos = new Native.POINT(Screen0.Left + dirty.Left, Screen0.Top + dirty.Top);
+            var size = new Native.SIZE(dirty.Width, dirty.Height);
+            var src = new Native.POINT(dirty.Left, dirty.Top);
+            var blend = new Native.BLEND { Op = 0, Flags = 0, Alpha = 255, Format = 1 };
+            Native.UpdateLayeredWindow(hwnd, IntPtr.Zero, ref pos, ref size, dc, ref src, 0, ref blend, 2);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (canvas != null) canvas.Dispose();
+                if (sheet != null) sheet.Dispose();
+                if (dc != IntPtr.Zero) { Native.SelectObject(dc, old); Native.DeleteDC(dc); dc = IntPtr.Zero; }
+                if (dib != IntPtr.Zero) { Native.DeleteObject(dib); dib = IntPtr.Zero; }
+            }
+            base.Dispose(disposing);
+        }
+    }
+
+    // ==========================================================================
+    // Der Waechter: schaut jede Sekunde, welche Seite vorne ist
+    // ==========================================================================
+    static class Guard
+    {
+        public static volatile string State = "Schläft", Hint = "Kein PH-WLAN";
+        public static volatile bool Awake;
+        static long pauseUntil, wakeUntil;                       // Ticks
+        public static bool Forced { get { return DateTime.Now.Ticks < Interlocked.Read(ref wakeUntil); } }
+        public static void ToggleWake()
+        {
+            Interlocked.Exchange(ref wakeUntil, Forced ? 0 : DateTime.Now.AddMinutes(30).Ticks);
+            Interlocked.Exchange(ref pauseUntil, 0);
+        }
+        static Sites sites = new Sites();
+        static DateTime sitesStamp;
+        static readonly Random rnd = new Random();
+        static readonly object playLock = new object(), fileLock = new object();
+        static int last = -1;
+
+        public static string SitesFile { get { return App.InData("seiten.txt"); } }
+
+        public static bool Paused { get { return DateTime.Now.Ticks < Interlocked.Read(ref pauseUntil); } }
+        public static void TogglePause()
+        {
+            Interlocked.Exchange(ref pauseUntil, Paused ? 0 : DateTime.Now.AddMinutes(15).Ticks);
+        }
+
+        // Plan pro Tag, Montag = 0
+        public static Day Plan(int i)
+        {
+            string std = i < 5 ? "1;480-720;780-1020" : "0;480-720;780-1020";
+            return Day.Parse(Settings.Get("plan" + i, std));
+        }
+        public static void SavePlan(int i, Day d) { Settings.Set("plan" + i, d.ToString()); }
+
+        // nur fuer heute
+        static string Today { get { return DateTime.Now.ToString("yyyy-MM-dd"); } }
+        public static bool FreeToday
+        {
+            get { return Settings.Get("frei", "") == Today; }
+            set { Settings.Set("frei", value ? Today : ""); if (value) UntilOn = false; }
+        }
+        public static int Until { get { return Settings.Int("bis", 1080); } set { Settings.Set("bis", Math.Max(30, Math.Min(1440, value)).ToString()); } }
+        public static bool UntilOn
+        {
+            get { return Settings.Get("bistag", "") == Today; }
+            set { Settings.Set("bistag", value ? Today : ""); if (value) FreeToday = false; }
+        }
+        public static bool Everywhere { get { return Settings.Get("ueberall", "") == "1"; } set { Settings.Set("ueberall", value ? "1" : "0"); } }
+        public static bool Flag(string key) { return Settings.Get(key, "") == "1"; }
+        public static void Flip(string key) { Settings.Set(key, Flag(key) ? "0" : "1"); }
+        public static volatile string Network;                   // aktuelles Netzwerk
+
+        // Grenzen in Sekunden
+        public static readonly int[] Social = { 2, 60, 300 }, Other = { 60, 120, 180, 240, 300, 420, 600, 900, -1 };
+        public static int SocialIndex { get { return Math.Max(0, Math.Min(Social.Length - 1, Settings.Int("social", 0))); } }
+        public static int OtherIndex { get { return Math.Max(0, Math.Min(Other.Length - 1, Settings.Int("andere", 2))); } }
+
+        // Aktionen an oder aus; mindestens eine bleibt an
+        public static bool ActOn(int a) { return Settings.Get("aktion" + a, "1") == "1"; }
+        public static void FlipAct(int a)
+        {
+            int n = 0;
+            for (int i = 0; i < Acts.Names.Length; i++) if (ActOn(i)) n++;
+            if (ActOn(a) && n == 1) return;
+            Settings.Set("aktion" + a, ActOn(a) ? "0" : "1");
+        }
+
+        public static Sites LoadSites()
+        {
+            lock (fileLock)
+            {
+                try
+                {
+                    if (!File.Exists(SitesFile)) { Directory.CreateDirectory(App.Data); File.Copy(App.InDir("seiten.txt"), SitesFile); }
+                    DateTime d = File.GetLastWriteTimeUtc(SitesFile);
+                    if (d != sitesStamp) { sites = Sites.Parse(File.ReadAllLines(SitesFile, Encoding.UTF8)); sitesStamp = d; }
+                }
+                catch (Exception ex) { App.Log("seiten", ex); }
+                return sites;
+            }
+        }
+
+        public static void Allow(string host, bool on)
+        {
+            LoadSites();
+            lock (fileLock)
+            {
+                try { File.WriteAllLines(SitesFile, Sites.SetAllowed(File.ReadAllLines(SitesFile, Encoding.UTF8), host, on).ToArray(), new UTF8Encoding(false)); }
+                catch (Exception ex) { App.Log("erlauben", ex); }
+            }
+        }
+
+        public static void AllowWifi(string network, bool on)
+        {
+            LoadSites();
+            lock (fileLock)
+            {
+                try { File.WriteAllLines(SitesFile, Sites.SetWifi(File.ReadAllLines(SitesFile, Encoding.UTF8), network, on).ToArray(), new UTF8Encoding(false)); }
+                catch (Exception ex) { App.Log("wlan", ex); }
+            }
+        }
+
+        // zuletzt geschlossene Seiten, neueste zuerst
+        public static List<string> Recent()
+        {
+            return new List<string>(Settings.Get("zuletzt", "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        static void Remember(string host)
+        {
+            List<string> r = Recent();
+            r.Remove(host);
+            r.Insert(0, host);
+            if (r.Count > 4) r.RemoveRange(4, r.Count - 4);
+            Settings.Set("zuletzt", string.Join(";", r.ToArray()));
+        }
+
+        // zufaellig, nie zweimal dieselbe hintereinander; mit Steigerung: bei jedem Mal auf derselben Seite brutaler
+        static readonly Dictionary<string, int> again = new Dictionary<string, int>();
+        static int NextAct(string host)
+        {
+            var on = new List<int>();
+            foreach (int i in Acts.Rising) if (ActOn(i)) on.Add(i);
+            if (on.Count == 0) on.Add(0);
+            if (host != null && Flag("steigerung"))
+            {
+                int n;
+                again.TryGetValue(host, out n);
+                again[host] = n + 1;
+                return last = on[Math.Min(n, on.Count - 1)];
+            }
+            if (on.Count > 1) on.Remove(last);
+            return last = on[rnd.Next(on.Count)];
+        }
+
+        public static void Start()
+        {
+            var th = new Thread(Loop) { IsBackground = true, Name = "Waechter" };
+            th.SetApartmentState(ApartmentState.MTA);
+            th.Start();
+        }
+
+        static void Loop()
+        {
+            var browser = new Browser();
+            var counter = new Counter();
+            var snooze = new Dictionary<string, DateTime>();
+            DateTime netCheck = DateTime.MinValue;
+            var nets = new List<string>();
+            while (true)
+            {
+                Thread.Sleep(1000);
+                try
+                {
+                    DateTime now = DateTime.Now;
+                    Sites s = LoadSites();
+                    if (now >= netCheck || now < netCheck.AddMinutes(-1))
+                    {
+                        netCheck = now.AddSeconds(10);
+                        nets = Net.Connected();
+                    }
+                    string school = null;
+                    foreach (string n in nets) if (s.IsSchool(n)) { school = n; break; }
+                    Network = school ?? (nets.Count > 0 ? nets[0] : null);
+                    string where = school ?? (Everywhere ? "überall" : null);
+                    int m = now.Hour * 60 + now.Minute;
+                    Day today = Plan(Day.Index(now));
+                    bool on = false;
+                    if (Paused) { State = "Pause"; Hint = "bis " + new DateTime(Interlocked.Read(ref pauseUntil)).ToString("HH:mm"); }
+                    else if (Forced) { State = "Wacht"; Hint = "überall, bis " + new DateTime(Interlocked.Read(ref wakeUntil)).ToString("HH:mm"); on = true; }
+                    else if (where == null) { State = "Schläft"; Hint = "Kein PH-WLAN"; }
+                    else if (FreeToday) { State = "Freizeit"; Hint = "den ganzen Tag"; }
+                    else if (today.Awake(m)) { State = "Wacht"; Hint = where; on = true; }
+                    else if (UntilOn && m < Until) { State = "Wacht"; Hint = "bis " + Day.Text(Until); on = true; }
+                    else { State = "Freizeit"; int n = today.Next(m); Hint = n < 0 ? "heute fertig" : "bis " + Day.Text(n); }
+                    Awake = on;
+                    if (!on) { counter.Clear(); continue; }
+
+                    Page p = browser.Current();
+                    if (p == null || p.Host == null) continue;
+                    DateTime until;
+                    if (snooze.TryGetValue(p.Host, out until) && now < until) continue;
+                    Kind kind = s.Of(p.Host);
+                    int what = counter.Tick(p.Host, kind, now, kind == Kind.Social ? Social[SocialIndex] : Other[OtherIndex], Flag("warnung"));
+                    if (what == 0) continue;
+                    if (what == 1) { Warn(p); continue; }
+                    counter.Reset(p.Host);
+                    Remember(p.Host);
+                    Attack(p);
+                    // bleibt die Seite trotzdem offen ("Seite verlassen?"), eine Minute Ruhe geben
+                    Thread.Sleep(800);
+                    Page after = browser.Current();
+                    if (after != null && after.Window == p.Window && after.Title == p.Title) snooze[p.Host] = DateTime.Now.AddMinutes(1);
+                }
+                catch (Exception ex) { App.Log("waechter", ex); }
+            }
+        }
+
+        // sucht den Tab auf dem Bildschirm und fotografiert ihn
+        static Bitmap Locate(Page p, out AutomationElement tab, out Rectangle scr, out Rectangle r, out Rectangle cover, out Color strip)
+        {
+            tab = Browser.ActiveTab(p.Window);
+            scr = Screen.FromHandle(p.Window).Bounds;
+            r = Rectangle.Empty;
+            if (tab != null)
+            {
+                try
+                {
+                    System.Windows.Rect b = tab.Current.BoundingRectangle;
+                    if (!b.IsEmpty) r = new Rectangle((int)b.X, (int)b.Y, (int)b.Width, (int)b.Height);
+                }
+                catch (Exception) { }
+            }
+            r = Rectangle.Intersect(r, scr);
+            cover = r;
+            Bitmap pic;
+            strip = Color.Empty;
+            if (r.Width > 14 && r.Height > 16 && r.Height < 120)
+            {
+                Native.RECT win;
+                Native.GetWindowRect(p.Window, out win);
+                bool pill = r.Top - win.T > r.Height;                     // senkrechte Tabs sind rundum abgerundet
+                if (r.Width < r.Height * 2.5)
+                {
+                    // eingeklappt oder sehr schmal: nur das Symbol ist zu sehen, der Titel kommt dazu
+                    int w = (int)(r.Height * 5.2);
+                    pic = Picture.Unfold(r, w, p.Title, pill, out strip);
+                    r = new Rectangle(r.Left + w <= scr.Right ? r.Left : r.Right - w, r.Top, w, r.Height);
+                }
+                else pic = Picture.Grab(r, pill, out strip);
+            }
+            else
+            {
+                // keine Tab-Leiste zu sehen (Vollbild): ein gezeichneter Tab oben links
+                App.Log("tab", new Exception("nicht gefunden, " + (tab == null ? "kein Element" : "Rahmen " + r)));
+                float z = Theme.Scale;
+                r = new Rectangle(scr.Left + (int)(160 * z), scr.Top + (int)(8 * z), (int)(200 * z), (int)(34 * z));
+                cover = r;
+                pic = Picture.Make(r.Size, p.Host);
+            }
+            return pic;
+        }
+
+        static void Attack(Page p)
+        {
+            lock (playLock)
+            {
+                AutomationElement tab; Rectangle scr, r, cover; Color strip;
+                using (Bitmap pic = Locate(p, out tab, out scr, out r, out cover, out strip))
+                    Stage.Play(NextAct(p.Host), r, cover, scr, pic, strip, delegate { Browser.Close(p.Window, tab, p.Title); });
+            }
+        }
+
+        // lugt herein, ohne etwas zu schliessen; der Waechter zaehlt inzwischen weiter
+        static void Warn(Page p)
+        {
+            AutomationElement tab; Rectangle scr, r, cover; Color strip;
+            Bitmap pic = Locate(p, out tab, out scr, out r, out cover, out strip);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                using (pic)
+                {
+                    if (!Monitor.TryEnter(playLock)) return;
+                    try { Stage.Play(Acts.Peek, r, cover, scr, pic, strip, null); }
+                    finally { Monitor.Exit(playLock); }
+                }
+            });
+        }
+
+        // Klick auf das Kreuz im Fenster: eine Vorfuehrung mit einem gezeichneten Tab
+        public static void Demo(Rectangle scr, int act)
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                if (!Monitor.TryEnter(playLock)) return;
+                try
+                {
+                    float z = Theme.Scale;
+                    var r = new Rectangle(scr.Left + scr.Width / 2 - (int)(200 * z), scr.Top + (int)(scr.Height * 0.4), (int)(200 * z), (int)(36 * z));
+                    using (Bitmap b = Picture.Make(r.Size, "Vorführung")) Stage.Play(act < 0 ? NextAct(null) : act, r, r, scr, b, Color.Empty, null);
+                }
+                catch (Exception ex) { App.Log("vorfuehrung", ex); }
+                finally { Monitor.Exit(playLock); }
+            });
+        }
+    }
+
+    static class Picture
+    {
+        static GraphicsPath TabShape(Size s, bool pill)
+        {
+            if (pill) return Theme.Round(new RectangleF(0, 0, s.Width, s.Height), s.Height * 0.2f);
+            float d = s.Height * 0.5f;
+            var p = new GraphicsPath();
+            p.AddArc(0, 0, d, d, 180, 90);
+            p.AddArc(s.Width - d, 0, d, d, 270, 90);
+            p.AddLine(s.Width, s.Height, 0, s.Height);
+            p.CloseFigure();
+            return p;
+        }
+
+        // fotografiert den echten Tab und merkt sich die Farbe der Leiste daneben
+        public static Bitmap Grab(Rectangle r, bool pill, out Color strip)
+        {
+            using (var raw = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppRgb))
+            {
+                using (Graphics g = Graphics.FromImage(raw)) g.CopyFromScreen(r.Location, Point.Empty, r.Size);
+                strip = Color.FromArgb(255, raw.GetPixel(0, 0));
+                var b = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppPArgb);
+                using (Graphics g = Graphics.FromImage(b))
+                using (var t = new TextureBrush(raw))
+                using (GraphicsPath p = TabShape(r.Size, pill))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.FillPath(t, p);
+                }
+                return b;
+            }
+        }
+
+        // eingeklappter Tab: Symbol fotografieren, daneben den Titel schreiben
+        public static Bitmap Unfold(Rectangle r, int width, string title, bool pill, out Color strip)
+        {
+            var size = new Size(width, r.Height);
+            int cut = title.LastIndexOf(" - ", StringComparison.Ordinal);      // " - Brave"
+            if (cut > 0) title = title.Substring(0, cut);
+            using (var raw = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppRgb))
+            {
+                using (Graphics g = Graphics.FromImage(raw)) g.CopyFromScreen(r.Location, Point.Empty, r.Size);
+                strip = Color.FromArgb(255, raw.GetPixel(0, 0));
+                Color back = Color.FromArgb(255, raw.GetPixel(r.Width / 2, Math.Max(2, r.Height / 8)));
+                Color ink = back.GetBrightness() > 0.55f ? Color.FromArgb(28, 28, 26) : Color.White;
+                var b = new Bitmap(width, r.Height, PixelFormat.Format32bppPArgb);
+                using (Graphics g = Graphics.FromImage(b))
+                using (GraphicsPath p = TabShape(size, pill))
+                using (var f = new Font("Segoe UI", r.Height * 0.34f, GraphicsUnit.Pixel))
+                using (var fill = new SolidBrush(back))
+                using (var text = new SolidBrush(ink))
+                using (var fmt = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    g.FillPath(fill, p);
+                    int m = Math.Max(2, r.Height / 6);                          // ohne den Rand des Tabs
+                    if (r.Width > 2 * m) g.DrawImage(raw, new Rectangle(m, m, r.Width - 2 * m, r.Height - 2 * m), new Rectangle(m, m, r.Width - 2 * m, r.Height - 2 * m), GraphicsUnit.Pixel);
+                    g.DrawString(title, f, text, new RectangleF(r.Width, 0, width - r.Width - r.Height * 0.3f, r.Height), fmt);
+                }
+                return b;
+            }
+        }
+
+        public static Bitmap Make(Size s, string text)
+        {
+            var b = new Bitmap(s.Width, s.Height, PixelFormat.Format32bppPArgb);
+            using (Graphics g = Graphics.FromImage(b))
+            using (GraphicsPath p = TabShape(s, false))
+            using (var f = new Font("Segoe UI", s.Height * 0.36f, GraphicsUnit.Pixel))
+            using (var fill = new SolidBrush(Color.FromArgb(98, 101, 109)))
+            using (var fmt = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+            using (var pen = new Pen(Color.White, s.Height / 22f))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.FillPath(fill, p);
+                float m = s.Height * 0.36f, x = s.Width - s.Height * 0.5f, y = s.Height / 2f, d = s.Height * 0.11f;
+                g.DrawString(text, f, Brushes.White, new RectangleF(m, 0, s.Width - s.Height - m, s.Height), fmt);
+                g.DrawLine(pen, x - d, y - d, x + d, y + d);
+                g.DrawLine(pen, x - d, y + d, x + d, y - d);
+            }
+            return b;
+        }
+    }
+
+    // ==========================================================================
+    // Updates von GitHub
+    // ==========================================================================
+    static class Updater
+    {
+        public static volatile string Available;
+        static string Url { get { return "https://github.com/" + App.Repo + "/releases/latest/download/Xifez.zip"; } }
+
+        static WebClient Client()
+        {
+            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;   // TLS 1.2
+            var w = new WebClient { Encoding = Encoding.UTF8 };
+            w.Headers.Add("User-Agent", "Xifez");
+            return w;
+        }
+
+        // neuere Version oder null
+        public static string Check()
+        {
+            string json;
+            try { using (WebClient w = Client()) json = w.DownloadString("https://api.github.com/repos/" + App.Repo + "/releases/latest"); }
+            catch (WebException ex)
+            {
+                var r = ex.Response as HttpWebResponse;
+                if (r != null && r.StatusCode == HttpStatusCode.NotFound) return Available = null;   // noch kein Release
+                throw;
+            }
+            Match m = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"v?([0-9.]+)\"");
+            Version a, b = new Version(App.Version);
+            return Available = m.Success && Version.TryParse(m.Groups[1].Value, out a) && a > b ? m.Groups[1].Value : null;
+        }
+
+        public static void Install()
+        {
+            string temp = Path.Combine(Path.GetTempPath(), "Xifez-Update-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temp);
+            string zip = Path.Combine(temp, "Xifez.zip"), dir = Path.Combine(temp, "x");
+            using (WebClient w = Client()) w.DownloadFile(Url, zip);
+            ZipFile.ExtractToDirectory(zip, dir);
+            string setup = Path.Combine(Path.Combine(dir, "src"), "Setup.ps1");
+            if (!File.Exists(setup)) throw new FileNotFoundException("Setup.ps1");
+            Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + setup + "\" -Update -Temp \"" + temp + "\"")
+                { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() });
+        }
+    }
+
+    static class Autostart
+    {
+        const string Key = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        public static bool On
+        {
+            get { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Key)) return k != null && k.GetValue(App.Name) != null; }
+            set
+            {
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Key))
+                    if (value) k.SetValue(App.Name, "\"" + App.Exe + "\" --still"); else k.DeleteValue(App.Name, false);
+            }
+        }
+    }
+
+    // ==========================================================================
+    // Aussehen
+    // ==========================================================================
+    class Palette
+    {
+        public string Key;
+        public Color Bg, Face, FaceOn, Off, Text, Muted, Accent, Knob;
+        public Palette(string key, string bg, string face, string faceOn, string off, string text, string muted, string accent, string knob)
+        {
+            Key = key; Bg = C(bg); Face = C(face); FaceOn = C(faceOn); Off = C(off); Text = C(text); Muted = C(muted); Accent = C(accent); Knob = C(knob);
+        }
+        static Color C(string h) { return ColorTranslator.FromHtml(h); }
+    }
+
+    static class Theme
+    {
+        // Fenster, wenn es wacht: sanfter Ton passend zur Kreuzfarbe, wie im loaleo PC Tool
+        static readonly Palette[] Awake =
+        {
+            new Palette("rot", "#DDC6C8", "#E4CDCF", "#D6BEC1", "#BFA7AA", "#2A1E1F", "#674E4F", "#C63A36", "#FFFFFF"),
+            new Palette("orange", "#D7CABA", "#DED1C1", "#D0C3B2", "#B9AC9B", "#262118", "#605440", "#BA6826", "#FFFFFF"),
+            new Palette("gelb", "#D0CEBA", "#D7D5C1", "#C8C6B2", "#B1AF9B", "#232218", "#595641", "#877600", "#FFFFFF"),
+            new Palette("gruen", "#C7D0BE", "#CED7C5", "#C0C9B6", "#A9B29F", "#1E241B", "#4E5A47", "#48823B", "#FFFFFF"),
+            new Palette("blau", "#BECFDC", "#C5D6E3", "#B6C8D6", "#9FB1BF", "#1B232A", "#465867", "#2580C1", "#FFFFFF"),
+            new Palette("violett", "#CFC9DB", "#D6D0E3", "#C7C2D5", "#B0ABBE", "#242029", "#5A5165", "#825EB9", "#FFFFFF"),
+            new Palette("pink", "#D9C6D2", "#E0CDD9", "#D2BECB", "#BBA7B4", "#281E25", "#624E5C", "#AA4C93", "#FFFFFF"),
+        };
+        static readonly Color[] Cross =
+        {
+            ColorTranslator.FromHtml("#FF4A3D"), ColorTranslator.FromHtml("#FF8A1F"), ColorTranslator.FromHtml("#FFCD1E"), ColorTranslator.FromHtml("#3DBB4E"),
+            ColorTranslator.FromHtml("#2F8CFF"), ColorTranslator.FromHtml("#8D5CF0"), ColorTranslator.FromHtml("#FF5FA8"),
+        };
+        // Fenster, wenn es schlaeft oder Freizeit ist
+        static readonly Palette[] Calm =
+        {
+            new Palette("weiss",   "#F1F1EE", "#F8F8F6", "#ECECE8", "#CBCBC5", "#1C1C1A", "#62625D", "#1C1C1A", "#FFFFFF"),
+            new Palette("graphit", "#26272A", "#2C2D31", "#232427", "#45474D", "#F0EEE8", "#9A9890", "#F0EEE8", "#26272A"),
+        };
+        static int cross, calm;
+        public static Palette P { get { return Guard.Awake ? Awake[cross] : Calm[calm]; } }
+        public static Color CrossColor { get { return Cross[cross]; } }
+        public static Color NextCross { get { return Cross[(cross + 1) % Cross.Length]; } }
+
+        public static void NextColor() { cross = (cross + 1) % Cross.Length; Settings.Set("kreuz", Awake[cross].Key); }
+        public static void ToggleCalm() { calm = 1 - calm; Settings.Set("ruhe", Calm[calm].Key); }
+
+        // faerbt das rote Kreuz um; Schwarz, Weiss und Grau bleiben, wie sie sind
+        public static void Tint(Graphics g, Image img, Rectangle to, Rectangle from)
+        {
+            if (cross == 0) { g.DrawImage(img, to, from, GraphicsUnit.Pixel); return; }
+            Color c = CrossColor;
+            float r = (c.R - 67.5f) / 187.5f, n = (c.G - 67.5f) / 187.5f, b = (c.B - 67.5f) / 187.5f;
+            var m = new ColorMatrix(new[]
+            {
+                new[] { r, n, b, 0f, 0f },
+                new[] { (1 - r) / 2, (1 - n) / 2, (1 - b) / 2, 0f, 0f },
+                new[] { (1 - r) / 2, (1 - n) / 2, (1 - b) / 2, 0f, 0f },
+                new[] { 0f, 0f, 0f, 1f, 0f },
+                new[] { 0f, 0f, 0f, 0f, 1f }
+            });
+            using (var a = new ImageAttributes())
+            {
+                a.SetColorMatrix(m);
+                g.DrawImage(img, to, from.X, from.Y, from.Width, from.Height, GraphicsUnit.Pixel, a);
+            }
+        }
+
+        public static float Scale = 1f;
+        public static int S(float v) { return (int)Math.Round(v * Scale); }
+        public static Font Normal, Bold, Small, SmallBold, Title;
+
+        public static void Load()
+        {
+            string key = Settings.Get("kreuz", "rot"), quiet = Settings.Get("ruhe", Settings.Get("farbe", ""));
+            for (int i = 0; i < Awake.Length; i++) if (Awake[i].Key == key) cross = i;
+            if (quiet == "graphit") calm = 1;
+            else if (quiet != "weiss")
+            {
+                // erster Start: wie Windows
+                try { object v = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1); if (v is int && (int)v == 0) calm = 1; }
+                catch (Exception) { }
+            }
+            Normal = Make("Segoe UI", 13); Bold = Make("Segoe UI Semibold", 13);
+            Small = Make("Segoe UI", 11); SmallBold = Make("Segoe UI Semibold", 11);
+            Title = Make("Segoe UI Semibold", 15);
+        }
+        static Font Make(string name, float px) { return new Font(name, px * Scale, GraphicsUnit.Pixel); }
+
+        public static Color Mix(Color a, Color b, float t)
+        {
+            return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+
+        public static GraphicsPath Round(RectangleF r, float rad)
+        {
+            var p = new GraphicsPath();
+            float d = Math.Min(rad * 2, Math.Min(r.Width, r.Height));
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+    }
+
+    // ==========================================================================
+    // Das Fenster. Alles wird selbst gezeichnet; "Spot" ist eine Stelle zum Klicken.
+    // ==========================================================================
+    class Spot { public Rectangle R; public Action Do; public string Id; }
+
+    class MainForm : Form
+    {
+        const TextFormatFlags Base = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+        const TextFormatFlags Lft = Base | TextFormatFlags.Left | TextFormatFlags.EndEllipsis, Rgt = Base | TextFormatFlags.Right, Mid = Base | TextFormatFlags.HorizontalCenter;
+        readonly List<Spot> spots = new List<Spot>();
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 50 };
+        readonly Bitmap[] faces = new Bitmap[12];           // Bilder 40-51: Blick und Blinzeln
+        readonly NotifyIcon tray = new NotifyIcon();
+        string page = "", hover, down, version = "v" + App.Version, lastState, lastHint;
+        int face = -1, day, actPage;
+        IntPtr trayHandle;
+        bool quit, startHidden, round, checking, lastAwake;
+        DateTime blink = DateTime.Now.AddSeconds(3), versionReset = DateTime.MaxValue, nextUpdate = DateTime.Now.AddMinutes(1);
+
+        static int S(float v) { return Theme.S(v); }
+
+        public MainForm(bool hidden)
+        {
+            startHidden = hidden;
+            Text = App.Name;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            AutoScaleMode = AutoScaleMode.None;
+            KeyPreview = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            ClientSize = new Size(S(300), S(380));
+            try { Icon = new Icon(App.InDir("xifez.ico"), S(24), S(24)); } catch (Exception ex) { App.Log("logo", ex); }
+            Place();
+            LoadFaces();
+            day = Day.Index(DateTime.Now);
+
+            tray.Text = App.Name;
+            TrayIcon();
+            tray.MouseClick += delegate(object o, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Open(); };
+            tray.ContextMenuStrip = new ContextMenuStrip();
+            tray.ContextMenuStrip.Items.Add("Öffnen", null, delegate { Open(); });
+            var wake = new ToolStripMenuItem("30 Min überall wach");
+            wake.Click += delegate { Guard.ToggleWake(); };
+            tray.ContextMenuStrip.Items.Add(wake);
+            tray.ContextMenuStrip.Opening += delegate { wake.Checked = Guard.Forced; };
+            tray.ContextMenuStrip.Items.Add("Beenden", null, delegate { quit = true; Close(); });
+            tray.Visible = true;
+
+            timer.Tick += delegate { Tick(); };
+            timer.Start();
+        }
+
+        // Autostart: ohne Fenster beginnen
+        protected override void SetVisibleCore(bool value)
+        {
+            if (startHidden) { startHidden = false; if (!IsHandleCreated) CreateHandle(); value = false; }
+            base.SetVisibleCore(value);
+        }
+
+        // Symbol bei der Uhr in der Farbe des Kreuzes
+        void TrayIcon()
+        {
+            try
+            {
+                using (var ico = new Icon(App.InDir("xifez.ico"), SystemInformation.SmallIconSize))
+                using (Bitmap raw = ico.ToBitmap())
+                using (var b = new Bitmap(raw.Width, raw.Height, PixelFormat.Format32bppArgb))
+                {
+                    var all = new Rectangle(0, 0, raw.Width, raw.Height);
+                    using (Graphics g = Graphics.FromImage(b)) Theme.Tint(g, raw, all, all);
+                    IntPtr h = b.GetHicon();
+                    tray.Icon = Icon.FromHandle(h);
+                    if (trayHandle != IntPtr.Zero) Native.DestroyIcon(trayHandle);
+                    trayHandle = h;
+                }
+            }
+            catch (Exception ex) { App.Log("logo", ex); }
+        }
+
+        void LoadFaces()
+        {
+            try
+            {
+                using (var sheet = new Bitmap(App.InDir("xifez.png")))
+                    for (int i = 0; i < 12; i++)
+                    {
+                        if (faces[i] != null) faces[i].Dispose();
+                        faces[i] = new Bitmap(S(250), S(250), PixelFormat.Format32bppPArgb);
+                        using (Graphics g = Graphics.FromImage(faces[i]))
+                        {
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                            int f = 40 + i, c = sheet.Width / 10;
+                            Theme.Tint(g, sheet, new Rectangle(0, 0, S(250), S(250)), new Rectangle(f % 10 * c, f / 10 * c, c, c));
+                        }
+                    }
+            }
+            catch (Exception ex) { App.Log("bilder", ex); }
+        }
+
+        void Place()
+        {
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            var pos = new Point(wa.Right - Width - S(12), wa.Bottom - Height - S(12));
+            string[] xy = Settings.Get("fenster", "").Split(';');
+            int x, y;
+            if (xy.Length == 2 && int.TryParse(xy[0], out x) && int.TryParse(xy[1], out y))
+                foreach (Screen s in Screen.AllScreens)
+                    if (s.WorkingArea.Contains(new Rectangle(x, y, S(120), S(80)))) pos = new Point(x, y);
+            Location = pos;
+        }
+
+        public void Open()
+        {
+            page = "";
+            Show();
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
+            Invalidate();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (Visible) Settings.Set("fenster", Left + ";" + Top);
+            if (!quit && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
+            else tray.Visible = false;
+            base.OnFormClosing(e);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try { int v = 2; round = Native.DwmSetWindowAttribute(Handle, 33, ref v, 4) == 0; } catch (Exception) { }
+        }
+
+        void Tick()
+        {
+            if (DateTime.Now > nextUpdate) { nextUpdate = DateTime.Now.AddHours(3); Check(false); }
+            if (!Visible) return;
+            if (DateTime.Now > versionReset) { version = "v" + App.Version; versionReset = DateTime.MaxValue; Invalidate(); }
+            if (Guard.Awake != lastAwake) { lastAwake = Guard.Awake; Invalidate(); }
+            if (page != "") return;
+            // wach: schaut der Maus nach und blinzelt; sonst Augen zu
+            int f = 2;
+            if (Guard.Awake || Guard.State == "Freizeit" || Bounds.Contains(Cursor.Position))
+            {
+                double ms = (DateTime.Now - blink).TotalMilliseconds;
+                if (ms > 200) blink = DateTime.Now.AddSeconds(4);
+                if (ms >= 0 && ms <= 200) f = ms < 60 ? 1 : ms < 140 ? 2 : 3;
+                else
+                {
+                    double d = (Cursor.Position.X - (Left + Width / 2.0)) / S(160);
+                    f = 4 + (int)Math.Round(3.5 - 3.5 * Math.Max(-1, Math.Min(1, d)));
+                }
+            }
+            if (f != face) { face = f; Invalidate(FaceRect); }
+            if (Guard.State != lastState || Guard.Hint != lastHint) { lastState = Guard.State; lastHint = Guard.Hint; Invalidate(); }
+        }
+
+        void Say(string text, int seconds)
+        {
+            version = text;
+            versionReset = seconds > 0 ? DateTime.Now.AddSeconds(seconds) : DateTime.MaxValue;
+            Invalidate();
+        }
+
+        // fuer den automatischen Test: alle Seiten als Bilder
+        public void Pictures(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            face = 0;
+            foreach (bool awake in new[] { false, true })
+            {
+                Guard.Awake = awake; Guard.State = awake ? "Wacht" : "Schläft"; Guard.Hint = awake ? "eduroam" : "Kein PH-WLAN";
+                foreach (string n in new[] { "", "Heute", "Zeiten", "Mehr", "Wo", "Wie streng", "Auftritt", "Aktionen", "Seiten" })
+                {
+                    page = n;
+                    using (var b = new Bitmap(Width, Height))
+                    {
+                        DrawToBitmap(b, new Rectangle(0, 0, Width, Height));
+                        b.Save(Path.Combine(dir, (awake ? "wach-" : "ruhe-") + (n == "" ? "Start" : n) + ".png"), ImageFormat.Png);
+                    }
+                }
+                if (!awake) for (int i = 0; i < 4; i++) Theme.NextColor();
+                LoadFaces();
+            }
+            for (int i = 0; i < 3; i++) Theme.NextColor();
+            tray.Visible = false;
+        }
+
+        void OnUi(Action a) { try { BeginInvoke(a); } catch (Exception) { } }
+
+        void Check(bool byHand)
+        {
+            if (checking) return;
+            checking = true;
+            if (byHand) Say("Suche …", 0);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string text = "Neueste Version";
+                try { if (Updater.Check() != null) text = null; }
+                catch (Exception ex) { App.Log("update", ex); text = "Keine Verbindung"; }
+                OnUi(delegate
+                {
+                    checking = false;
+                    if (byHand && text == null) Install();
+                    else if (byHand) Say(text, 3);
+                    else Invalidate();
+                });
+            });
+        }
+
+        void Install()
+        {
+            if (checking) return;
+            checking = true;
+            Say("Lädt …", 0);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try { Updater.Install(); }
+                catch (Exception ex) { App.Log("update", ex); OnUi(delegate { checking = false; Say("Keine Verbindung", 3); }); }
+            });
+        }
+
+        // --- Zeichnen ---------------------------------------------------------------
+        Rectangle FaceRect { get { return new Rectangle(S(25), S(38), S(250), S(250)); } }
+
+        bool Add(string id, Rectangle r, Action a)
+        {
+            spots.Add(new Spot { Id = id, R = r, Do = a });
+            return hover == id;
+        }
+
+        void Link(Graphics g, string text, Rectangle r, Action a, bool main)
+        {
+            Palette p = Theme.P;
+            bool h = Add("l" + text, r, a);
+            if (down == "l" + text) r.Offset(0, 1);
+            TextRenderer.DrawText(g, text, Theme.Bold, r, main ? (h ? Theme.Mix(p.Accent, p.Text, 0.35f) : p.Accent) : h ? p.Text : p.Muted, Mid);
+        }
+
+        void Switch(Graphics g, int right, int mid, bool on)
+        {
+            Palette p = Theme.P;
+            var r = new RectangleF(right - S(40), mid - S(11), S(40), S(22));
+            using (GraphicsPath q = Theme.Round(r, S(11))) using (var b = new SolidBrush(on ? p.Accent : p.Off)) g.FillPath(b, q);
+            using (var b = new SolidBrush(on ? p.Knob : p.Face)) g.FillEllipse(b, on ? r.Right - S(19) : r.X + S(3), r.Y + S(3), S(16), S(16));
+        }
+
+        // Wert mit < und >, liefert die linke Kante
+        int Stepper(Graphics g, string id, int right, int mid, int width, string text, Action<int> change)
+        {
+            Palette p = Theme.P;
+            int a = S(18), h = S(40);
+            var rr = new Rectangle(right - a, mid - h / 2, a, h);
+            var rl = new Rectangle(right - width, mid - h / 2, a, h);
+            TextRenderer.DrawText(g, "›", Theme.Title, rr, Add(id + "+", rr, delegate { change(1); }) ? p.Text : p.Muted, Mid);
+            TextRenderer.DrawText(g, "‹", Theme.Title, rl, Add(id + "-", rl, delegate { change(-1); }) ? p.Text : p.Muted, Mid);
+            TextRenderer.DrawText(g, text, Theme.Normal, new Rectangle(rl.Right, rl.Top, rr.Left - rl.Right, h), p.Text, Mid);
+            return rl.Left;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Palette p = Theme.P;
+            g.Clear(p.Bg);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            spots.Clear();
+            int m = S(20), w = ClientSize.Width, head = S(30), top = S(16);
+
+            // Kopf
+            bool x = Add("close", new Rectangle(w - m - S(20), top + S(2), S(26), S(26)), Close);
+            Color quiet = Theme.Mix(p.Bg, p.Muted, 0.67f);
+            float cx = w - m - S(7), cy = top + head / 2f, d = S(4.5f);
+            using (var pen = new Pen(x ? p.Text : quiet, Math.Max(1f, 1.5f * Theme.Scale)))
+            {
+                g.DrawLine(pen, cx - d, cy - d, cx + d, cy + d);
+                g.DrawLine(pen, cx - d, cy + d, cx + d, cy - d);
+            }
+            if (page == "")
+            {
+                int lw = TextRenderer.MeasureText(g, "loaleo", Theme.Bold, Size.Empty, Base).Width;
+                TextRenderer.DrawText(g, "loaleo", Theme.Bold, new Rectangle(m, top, lw + S(4), head), p.Text, Lft);
+                float q = 6.5f * Theme.Scale, my = top + S(15);
+                // Punkt: naechste Kreuzfarbe
+                var r = new Rectangle(m + lw + S(4), top + S(2), S(26), S(26));
+                float mx = r.X + r.Width / 2f;
+                bool hc = Add("kreuzfarbe", r, delegate { Theme.NextColor(); LoadFaces(); TrayIcon(); Invalidate(); });
+                using (var b = new SolidBrush(Theme.NextCross)) g.FillEllipse(b, mx - q, my - q, 2 * q, 2 * q);
+                using (var pen = new Pen(hc ? p.Text : quiet, Math.Max(1f, 1.5f * Theme.Scale))) g.DrawEllipse(pen, mx - q, my - q, 2 * q, 2 * q);
+                // Halbkreis: Weiss oder Graphit, solange es nicht wacht
+                if (!Guard.Awake)
+                {
+                    r.Offset(S(26), 0);
+                    mx += S(26);
+                    Color c = Add("farbe", r, delegate { Theme.ToggleCalm(); Invalidate(); }) ? p.Text : quiet;
+                    using (var b = new SolidBrush(c)) g.FillPie(b, mx - q, my - q, 2 * q, 2 * q, 90, 180);
+                    using (var pen = new Pen(c, Math.Max(1f, 1.5f * Theme.Scale))) g.DrawEllipse(pen, mx - q, my - q, 2 * q, 2 * q);
+                }
+                string v = Updater.Available != null && !checking && versionReset == DateTime.MaxValue ? Updater.Available + " installieren" : version;
+                bool news = v.EndsWith("installieren");
+                int vw = TextRenderer.MeasureText(g, v, Theme.Small, Size.Empty, Base).Width + S(6);
+                var vr = new Rectangle(w - m - S(24) - vw, top, vw, head);
+                bool vh = Add("version", vr, delegate { if (Updater.Available != null) Install(); else Check(true); });
+                TextRenderer.DrawText(g, v, news ? Theme.SmallBold : Theme.Small, vr, vh ? p.Text : news ? p.Accent : p.Muted, Rgt);
+                Home(g, w);
+            }
+            else
+            {
+                var r = new Rectangle(m - S(2), top, S(160), head);
+                bool h = Add("back", r, GoBack);
+                TextRenderer.DrawText(g, "‹  " + page.ToUpperInvariant(), Theme.SmallBold, r, h ? p.Text : p.Muted, Lft);
+                switch (page)
+                {
+                    case "Heute": TodayPage(g, m, w); break;
+                    case "Zeiten": Times(g, m, w); break;
+                    case "Mehr": More(g, m, w); break;
+                    case "Wo": Where(g, m, w); break;
+                    case "Wie streng": Strict(g, m, w); break;
+                    case "Auftritt": Show(g, m, w); break;
+                    case "Aktionen": ActsPage(g, m, w); break;
+                    default: SitesPage(g, m, w); break;
+                }
+            }
+            if (!round) using (var pen = new Pen(p.Off)) g.DrawRectangle(pen, 0, 0, w - 1, ClientSize.Height - 1);
+        }
+
+        void Home(Graphics g, int w)
+        {
+            Palette p = Theme.P;
+            Rectangle f = FaceRect;
+            var body = new Rectangle(f.X + f.Width / 2 - S(75), f.Y + f.Height / 2 - S(75), S(150), S(150));
+            Add("kreuz", body, delegate { Guard.Demo(Screen.FromControl(this).Bounds, -1); });
+            if (down == "kreuz") f.Offset(0, S(2));
+            if (face >= 0 && faces[face] != null) g.DrawImageUnscaled(faces[face], f.Location);
+            TextRenderer.DrawText(g, Guard.State, Theme.Title, new Rectangle(0, S(268), w, S(26)), p.Text, Mid);
+            TextRenderer.DrawText(g, Guard.Hint, Theme.Small, new Rectangle(S(20), S(293), w - S(40), S(20)), p.Muted, Mid | TextFormatFlags.EndEllipsis);
+            int y = ClientSize.Height - S(46), c = (w - S(30)) / 3;
+            Link(g, "Heute", new Rectangle(S(15), y, c, S(30)), delegate { Go("Heute"); }, false);
+            Link(g, "Zeiten", new Rectangle(S(15) + c, y, c, S(30)), delegate { Go("Zeiten"); }, false);
+            Link(g, "Mehr", new Rectangle(S(15) + 2 * c, y, c, S(30)), delegate { Go("Mehr"); }, false);
+        }
+
+        void Go(string name) { page = name; hover = null; Invalidate(); }
+
+        void GoBack()
+        {
+            switch (page)
+            {
+                case "Aktionen": Go("Auftritt"); break;
+                case "Wo": case "Wie streng": case "Auftritt": case "Seiten": Go("Mehr"); break;
+                default: Go(""); break;
+            }
+        }
+
+        // --- Zeilen ---------------------------------------------------------------
+        void Label(Graphics g, string text, int m, int y, int width, bool muted)
+        {
+            TextRenderer.DrawText(g, text, Theme.Normal, new Rectangle(m, y - S(20), width, S(40)), muted ? Theme.P.Muted : Theme.P.Text, Lft);
+        }
+
+        void Toggle(Graphics g, string text, int m, int w, int y, bool on, Action flip)
+        {
+            Add("t" + text, new Rectangle(m, y - S(20), w - 2 * m, S(40)), flip);
+            Label(g, text, m, y, w - 2 * m - S(50), false);
+            Switch(g, w - m, y, on);
+        }
+
+        void Choice(Graphics g, string text, int m, int w, int y, string value, Action<int> change)
+        {
+            Label(g, text, m, y, w - 2 * m - S(106), false);
+            Stepper(g, text, w - m + S(4), y, S(106), value, change);
+        }
+
+        void Open(Graphics g, string text, int m, int w, int y, string value)
+        {
+            Palette p = Theme.P;
+            var r = new Rectangle(m - S(10), y - S(20), w - 2 * m + S(20), S(40));
+            if (Add("o" + text, r, delegate { Go(text); }))
+                using (GraphicsPath q = Theme.Round(r, S(12))) using (var b = new SolidBrush(down == "o" + text ? p.FaceOn : p.Face)) g.FillPath(b, q);
+            Label(g, text, m, y, S(120), false);
+            TextRenderer.DrawText(g, value, Theme.Small, new Rectangle(w - m - S(130), y - S(20), S(130), S(40)), p.Muted, Rgt | TextFormatFlags.EndEllipsis);
+        }
+
+        // --- Seiten ---------------------------------------------------------------
+        void TodayPage(Graphics g, int m, int w)
+        {
+            int y = S(76), gap = S(44);
+            Toggle(g, "15 Minuten Pause", m, w, y, Guard.Paused, Guard.TogglePause);
+            Toggle(g, "Heute frei", m, w, y + gap, Guard.FreeToday, delegate { Guard.FreeToday = !Guard.FreeToday; });
+            Add("bis", new Rectangle(m, y + 2 * gap - S(20), w - 2 * m, S(40)), delegate { Guard.UntilOn = !Guard.UntilOn; });
+            Label(g, "Wach bis", m, y + 2 * gap, S(80), false);
+            Stepper(g, "bis", w - m - S(50), y + 2 * gap, S(80), Day.Text(Guard.Until), delegate(int d) { Guard.Until += d * 30; });
+            Switch(g, w - m, y + 2 * gap, Guard.UntilOn);
+        }
+
+        static readonly string[] Days = { "Mo", "Di", "Mi", "Do", "Fr", "Sa", "So" };
+        static readonly string[] DayNames = { "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag" };
+
+        void Times(Graphics g, int m, int w)
+        {
+            Palette p = Theme.P;
+            int y = S(68), gap = S(40), c = (w - 2 * m + S(12)) / 7;
+            for (int i = 0; i < 7; i++)
+            {
+                int n = i;
+                var r = new Rectangle(m - S(6) + i * c, y - S(18), c, S(36));
+                bool h = Add("d" + i, r, delegate { day = n; });
+                TextRenderer.DrawText(g, Days[i], i == day ? Theme.Bold : Theme.Normal, r, i == day || h ? p.Text : Guard.Plan(i).On ? p.Muted : Theme.Mix(p.Muted, p.Bg, 0.5f), Mid);
+                if (i == day) using (var b = new SolidBrush(p.Accent)) g.FillEllipse(b, r.X + r.Width / 2f - S(2.5f), y + S(12), S(5), S(5));
+            }
+            int now = day;
+            Day d = Guard.Plan(now);
+            y += S(46);
+            Toggle(g, DayNames[now], m, w, y, d.On, delegate { d.On = !d.On; Guard.SavePlan(now, d); });
+            if (d.On)
+            {
+                for (int i = 0; i < d.Spans.Count; i++)
+                {
+                    int n = i;
+                    y += gap;
+                    int l = Stepper(g, "e" + i, w - m - S(34), y, S(80), Day.Text(d.Spans[i][1]), delegate(int k) { d.Shift(n, 1, k); Guard.SavePlan(now, d); });
+                    TextRenderer.DrawText(g, "–", Theme.Normal, new Rectangle(l - S(14), y - S(20), S(14), S(40)), p.Muted, Mid);
+                    Stepper(g, "a" + i, l - S(14), y, S(80), Day.Text(d.Spans[i][0]), delegate(int k) { d.Shift(n, 0, k); Guard.SavePlan(now, d); });
+                    var x = new Rectangle(w - m - S(20), y - S(15), S(26), S(30));
+                    TextRenderer.DrawText(g, "×", Theme.Title, x, Add("x" + i, x, delegate { d.Spans.RemoveAt(n); Guard.SavePlan(now, d); }) ? p.Text : p.Muted, Mid);
+                }
+                if (d.CanAdd)
+                {
+                    y += gap;
+                    var r = new Rectangle(m, y - S(15), S(130), S(30));
+                    TextRenderer.DrawText(g, "+ Zeitfenster", Theme.Bold, r, Add("neu", r, delegate { d.Add(); Guard.SavePlan(now, d); }) ? p.Text : p.Muted, Lft);
+                }
+            }
+            Link(g, "Auf alle Tage", new Rectangle(w / 2 - S(70), ClientSize.Height - S(50), S(140), S(40)), delegate { for (int i = 0; i < 7; i++) Guard.SavePlan(i, d); }, true);
+        }
+
+        static string Limit(int s) { return s < 0 ? "nie" : s < 60 ? "sofort" : s / 60 + " Min"; }
+        static readonly string[] Sizes = { "klein", "normal", "riesig" };
+        static int Size0 { get { return Math.Max(0, Math.Min(2, Settings.Int("groesse", 1))); } }
+
+        void More(Graphics g, int m, int w)
+        {
+            int y = S(76), gap = S(44), n = 0;
+            for (int i = 0; i < Acts.Names.Length; i++) if (Guard.ActOn(i)) n++;
+            Open(g, "Wo", m, w, y, Guard.Everywhere ? "überall" : "PH-WLAN");
+            Open(g, "Wie streng", m, w, y + gap, Limit(Guard.Social[Guard.SocialIndex]) + " / " + Limit(Guard.Other[Guard.OtherIndex]));
+            Open(g, "Auftritt", m, w, y + 2 * gap, Sizes[Size0] + ", " + n + (n == 1 ? " Aktion" : " Aktionen"));
+            Open(g, "Seiten", m, w, y + 3 * gap, "");
+        }
+
+        void Where(Graphics g, int m, int w)
+        {
+            int y = S(76), gap = S(44);
+            Toggle(g, "Überall", m, w, y, Guard.Everywhere, delegate { Guard.Everywhere = !Guard.Everywhere; });
+            string net = Guard.Network;
+            if (net == null) Label(g, "Kein Netzwerk", m, y + gap, w - 2 * m, true);
+            else
+            {
+                bool on = Guard.LoadSites().IsSchool(net);
+                Toggle(g, net, m, w, y + gap, on, delegate { Guard.AllowWifi(net, !on); });
+            }
+            bool auto = Autostart.On;
+            Toggle(g, "Mit Windows starten", m, w, y + 2 * gap, auto, delegate { Autostart.On = !auto; });
+        }
+
+        void Strict(Graphics g, int m, int w)
+        {
+            int y = S(76), gap = S(44);
+            Choice(g, "Social Media", m, w, y, Limit(Guard.Social[Guard.SocialIndex]), delegate(int d) { Settings.Set("social", Math.Max(0, Math.Min(Guard.Social.Length - 1, Guard.SocialIndex + d)).ToString()); });
+            Choice(g, "Andere Seiten", m, w, y + gap, Limit(Guard.Other[Guard.OtherIndex]), delegate(int d) { Settings.Set("andere", Math.Max(0, Math.Min(Guard.Other.Length - 1, Guard.OtherIndex + d)).ToString()); });
+            Toggle(g, "Vorwarnung", m, w, y + 2 * gap, Guard.Flag("warnung"), delegate { Guard.Flip("warnung"); });
+        }
+
+        void Show(Graphics g, int m, int w)
+        {
+            int y = S(76), gap = S(44);
+            Choice(g, "Grösse", m, w, y, Sizes[Size0], delegate(int d) { Settings.Set("groesse", Math.Max(0, Math.Min(2, Size0 + d)).ToString()); });
+            Toggle(g, "Steigerung", m, w, y + gap, Guard.Flag("steigerung"), delegate { Guard.Flip("steigerung"); });
+            Open(g, "Aktionen", m, w, y + 2 * gap, "");
+        }
+
+        // Name anklicken = vorfuehren, Schalter = an oder aus
+        void ActsPage(Graphics g, int m, int w)
+        {
+            int y = S(76);
+            for (int i = actPage * 4; i < actPage * 4 + 4; i++, y += S(44))
+            {
+                int n = i;
+                var r = new Rectangle(m, y - S(20), w - 2 * m - S(50), S(40));
+                bool h = Add("v" + i, r, delegate { Guard.Demo(Screen.FromControl(this).Bounds, n); });
+                TextRenderer.DrawText(g, Acts.Names[i], h ? Theme.Bold : Theme.Normal, r, Theme.P.Text, Lft);
+                Add("w" + i, new Rectangle(w - m - S(46), y - S(20), S(52), S(40)), delegate { Guard.FlipAct(n); });
+                Switch(g, w - m, y, Guard.ActOn(i));
+            }
+            Link(g, actPage == 0 ? "Weitere" : "Zurück", new Rectangle(w / 2 - S(60), ClientSize.Height - S(50), S(120), S(40)), delegate { actPage = 1 - actPage; }, false);
+        }
+
+        void SitesPage(Graphics g, int m, int w)
+        {
+            Palette p = Theme.P;
+            Sites s = Guard.LoadSites();
+            int y = S(76);
+            List<string> recent = Guard.Recent();
+            if (recent.Count == 0) TextRenderer.DrawText(g, "Noch nichts geschlossen", Theme.Normal, new Rectangle(m, y - S(20), w - 2 * m, S(40)), p.Muted, Lft);
+            foreach (string host in recent)
+            {
+                string site = host;
+                bool on = s.Of(site) == Kind.Allowed;
+                Add("s" + site, new Rectangle(m, y - S(20), w - 2 * m, S(40)), delegate { Guard.Allow(site, !on); });
+                TextRenderer.DrawText(g, site, Theme.Normal, new Rectangle(m, y - S(20), w - 2 * m - S(50), S(40)), p.Text, Lft);
+                Switch(g, w - m, y, on);
+                y += S(44);
+            }
+            Link(g, "Alle Seiten", new Rectangle(w / 2 - S(60), ClientSize.Height - S(50), S(120), S(40)), delegate
+            {
+                try { Process.Start("notepad.exe", "\"" + Guard.SitesFile + "\""); } catch (Exception ex) { App.Log("liste", ex); }
+            }, true);
+        }
+
+        // --- Maus und Tasten ----------------------------------------------------------
+        Spot At(Point q)
+        {
+            for (int i = spots.Count - 1; i >= 0; i--) if (spots[i].R.Contains(q)) return spots[i];
+            return null;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            Spot s = At(e.Location);
+            string id = s == null ? null : s.Id;
+            if (id != hover) { hover = id; Cursor = s == null ? Cursors.Default : Cursors.Hand; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { hover = null; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                Spot s = At(e.Location);
+                if (s == null) { Native.ReleaseCapture(); Native.SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero); }   // Fenster verschieben
+                else { down = s.Id; Invalidate(); }
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            string was = down;
+            down = null;
+            Spot s = At(e.Location);
+            Invalidate();
+            if (e.Button == MouseButtons.Left && s != null && s.Id == was) { s.Do(); Invalidate(); }
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape) { if (page == "") Close(); else GoBack(); }
+            else if (page == "" && e.KeyCode == Keys.D1) Go("Heute");
+            else if (page == "" && e.KeyCode == Keys.D2) Go("Zeiten");
+            else if (page == "" && e.KeyCode == Keys.D3) Go("Mehr");
+            else if (page == "" && e.KeyCode == Keys.Space) Guard.Demo(Screen.FromControl(this).Bounds, -1);
+            base.OnKeyDown(e);
+        }
+    }
+
+    static class Program
+    {
+        // Einstellungen aus 1.0 uebernehmen
+        static void MoveSettings()
+        {
+            if (Settings.Int("liste", 1) < 2) { Guard.Allow("uzh.ch", true); Settings.Set("liste", "2"); }
+            if (Settings.Get("am1", "") + Settings.Get("am2", "") + Settings.Get("pm1", "") + Settings.Get("pm2", "") != "" && Settings.Get("plan0", "") == "")
+                for (int i = 0; i < 7; i++)
+                    Guard.SavePlan(i, Day.Parse((i < 5 ? "1;" : "0;") + Settings.Int("am1", 480) + "-" + Settings.Int("am2", 720) + ";" + Settings.Int("pm1", 780) + "-" + Settings.Int("pm2", 1020)));
+            if (Settings.Get("minuten", "") != "" && Settings.Get("andere", "") == "")
+            {
+                int best = 0;
+                for (int i = 0; i < Guard.Other.Length - 1; i++) if (Guard.Other[i] <= Settings.Int("minuten", 3) * 60) best = i;
+                Settings.Set("andere", best.ToString());
+            }
+        }
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            bool still = args.Length > 0 && args[0] == "--still";
+            bool created;
+            using (var mutex = new Mutex(true, "Local\\loaleoXifez", out created))
+            using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\loaleoXifez.show"))
+            {
+                if (!created) { if (!still) signal.Set(); return 0; }
+                bool dpi = false;
+                try { dpi = Native.SetProcessDpiAwarenessContext((IntPtr)(-4)); } catch (Exception) { }
+                if (!dpi) try { Native.SetProcessDPIAware(); } catch (Exception) { }
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.ThreadException += delegate(object o, ThreadExceptionEventArgs e) { App.Log("fenster", e.Exception); };
+                using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = g.DpiX / 96f;
+                Theme.Load();
+                if (Settings.Get("autostart", "") == "")
+                {
+                    Settings.Set("autostart", "1");
+                    try { Autostart.On = true; } catch (Exception ex) { App.Log("autostart", ex); }
+                }
+                MoveSettings();
+                if (args.Length > 1 && args[0] == "--bilder") { using (var f = new MainForm(false)) f.Pictures(args[1]); return 0; }
+                if (args.Length > 0 && args[0] == "--wach") Guard.ToggleWake();
+                var form = new MainForm(still);
+                var listener = new Thread(delegate()
+                {
+                    while (true)
+                    {
+                        signal.WaitOne();
+                        try { form.BeginInvoke((Action)form.Open); } catch (Exception) { }
+                    }
+                }) { IsBackground = true };
+                Guard.Start();
+                listener.Start();
+                Application.Run(form);
+                GC.KeepAlive(mutex);
+            }
+            return 0;
+        }
+    }
+}
