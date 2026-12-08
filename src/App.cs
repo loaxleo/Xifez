@@ -1,4 +1,4 @@
-﻿// Xifez (Zefix rueckwaerts) - ein Kreuz rollt herein und schliesst Tabs, die nichts mit der PH zu tun haben.
+﻿// Xifez (Zefix rueckwaerts) - ein Kreuz rollt herein und schliesst Tabs, die nichts mit dem Studium zu tun haben.
 // Wird beim Installieren auf dem PC gebaut (C# 5, .NET Framework 4).
 using System;
 using System.Collections.Generic;
@@ -26,7 +26,7 @@ namespace XifezApp
 {
     static class App
     {
-        public const string Version = "1.2.0";
+        public const string Version = "1.3.0";
         public const string Name = "Xifez";
         public const string Repo = "loaxleo/Xifez";
         public static readonly string Exe = Application.ExecutablePath;
@@ -108,6 +108,9 @@ namespace XifezApp
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
         [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
         [DllImport("user32.dll")] public static extern bool ReleaseCapture();
+        [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
+        // zweiter Bildschirm oder Beamer, auch wenn er nur dupliziert
+        public static bool Beamer { get { try { uint p, m; return GetDisplayConfigBufferSizes(2, out p, out m) == 0 && p > 1; } catch (Exception) { return false; } } }
         [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
@@ -147,7 +150,8 @@ namespace XifezApp
     class Page
     {
         public IntPtr Window;
-        public string Host, Title;
+        public string Host, Title, Url;
+        public Kind Kind;
     }
 
     class Browser
@@ -157,7 +161,7 @@ namespace XifezApp
 
         IntPtr window;
         AutomationElement address;
-        string lastTitle, lastHost;
+        string lastTitle, lastHost, lastUrl;
         DateTime nextSearch = DateTime.MinValue;
 
         static bool IsBrowser(IntPtr h)
@@ -227,14 +231,14 @@ namespace XifezApp
                 if (address != null)
                 {
                     typing = address.Current.HasKeyboardFocus;
-                    if (!typing) { host = Sites.Host(Value(address)); read = true; }
+                    if (!typing) { lastUrl = Value(address); host = Sites.Host(lastUrl); read = true; }
                 }
             }
             catch (Exception) { address = null; }
             // Vollbild oder Cursor in der Adressleiste: solange der Titel gleich ist, ist es dieselbe Seite
             if (!read) host = title == lastTitle ? lastHost : null;
             else { lastTitle = title; lastHost = host; }
-            return new Page { Window = h, Host = host, Title = title };
+            return new Page { Window = h, Host = host, Title = title, Url = lastUrl };
         }
 
         public static AutomationElement ActiveTab(IntPtr h)
@@ -535,13 +539,21 @@ namespace XifezApp
     // ==========================================================================
     static class Guard
     {
-        public static volatile string State = "Schläft", Hint = "Kein PH-WLAN";
+        public static volatile string State = "Schläft", Hint = "Kein Uni-WLAN";
+        public static Action<Page> Closed;                       // eine andere Seite wurde geschlossen: "Doch wichtig" anbieten
         public static volatile bool Awake;
         static long pauseUntil, wakeUntil;                       // Ticks
         public static bool Forced { get { return DateTime.Now.Ticks < Interlocked.Read(ref wakeUntil); } }
+        // Fokus: ueberall wach, 30 Minuten bis 4 Stunden
+        public static int Focus { get { return Math.Max(30, Math.Min(240, Settings.Int("fokus", 60))); } }
+        public static void SetFocus(int min)
+        {
+            Settings.Set("fokus", Math.Max(30, Math.Min(240, min)).ToString());
+            if (Forced) Interlocked.Exchange(ref wakeUntil, DateTime.Now.AddMinutes(Focus).Ticks);
+        }
         public static void ToggleWake()
         {
-            Interlocked.Exchange(ref wakeUntil, Forced ? 0 : DateTime.Now.AddMinutes(30).Ticks);
+            Interlocked.Exchange(ref wakeUntil, Forced ? 0 : DateTime.Now.AddMinutes(Focus).Ticks);
             Interlocked.Exchange(ref pauseUntil, 0);
         }
         static Sites sites = new Sites();
@@ -556,13 +568,15 @@ namespace XifezApp
         public static void TogglePause()
         {
             Interlocked.Exchange(ref pauseUntil, Paused ? 0 : DateTime.Now.AddMinutes(15).Ticks);
+            Interlocked.Exchange(ref wakeUntil, 0);
         }
 
         // Plan pro Tag, Montag = 0
+        public static Day Standard(int i) { return Day.Parse(i < 5 ? "1;480-720;780-1020" : ""); }
         public static Day Plan(int i)
         {
-            string std = i < 5 ? "1;480-720;780-1020" : "0;480-720;780-1020";
-            return Day.Parse(Settings.Get("plan" + i, std));
+            string t = Settings.Get("plan" + i, null);
+            return t == null ? Standard(i) : Day.Parse(t);
         }
         public static void SavePlan(int i, Day d) { Settings.Set("plan" + i, d.ToString()); }
 
@@ -571,13 +585,7 @@ namespace XifezApp
         public static bool FreeToday
         {
             get { return Settings.Get("frei", "") == Today; }
-            set { Settings.Set("frei", value ? Today : ""); if (value) UntilOn = false; }
-        }
-        public static int Until { get { return Settings.Int("bis", 1080); } set { Settings.Set("bis", Math.Max(30, Math.Min(1440, value)).ToString()); } }
-        public static bool UntilOn
-        {
-            get { return Settings.Get("bistag", "") == Today; }
-            set { Settings.Set("bistag", value ? Today : ""); if (value) FreeToday = false; }
+            set { Settings.Set("frei", value ? Today : ""); if (value) Interlocked.Exchange(ref wakeUntil, 0); }
         }
         public static bool Everywhere { get { return Settings.Get("ueberall", "") == "1"; } set { Settings.Set("ueberall", value ? "1" : "0"); } }
         public static bool Flag(string key) { return Settings.Get(key, "") == "1"; }
@@ -624,6 +632,21 @@ namespace XifezApp
             }
         }
 
+        // neue Hochschul- und Lernseiten in die bestehende Liste uebernehmen
+        public static void MergeSites()
+        {
+            LoadSites();
+            lock (fileLock)
+            {
+                try
+                {
+                    var mine = new List<string>(File.ReadAllLines(SitesFile, Encoding.UTF8));
+                    File.WriteAllLines(SitesFile, Sites.Merge(mine, File.ReadAllLines(App.InDir("seiten.txt"), Encoding.UTF8), "# Hochschulen", "# Schule").ToArray(), new UTF8Encoding(false));
+                }
+                catch (Exception ex) { App.Log("seiten", ex); }
+            }
+        }
+
         public static void AllowWifi(string network, bool on)
         {
             LoadSites();
@@ -656,7 +679,7 @@ namespace XifezApp
             var on = new List<int>();
             foreach (int i in Acts.Rising) if (ActOn(i)) on.Add(i);
             if (on.Count == 0) on.Add(0);
-            if (host != null && Flag("steigerung"))
+            if (host != null && Flag("steigerung")   /* immer fieser */)
             {
                 int n;
                 again.TryGetValue(host, out n);
@@ -701,11 +724,11 @@ namespace XifezApp
                     Day today = Plan(Day.Index(now));
                     bool on = false;
                     if (Paused) { State = "Pause"; Hint = "bis " + new DateTime(Interlocked.Read(ref pauseUntil)).ToString("HH:mm"); }
-                    else if (Forced) { State = "Wacht"; Hint = "überall, bis " + new DateTime(Interlocked.Read(ref wakeUntil)).ToString("HH:mm"); on = true; }
-                    else if (where == null) { State = "Schläft"; Hint = "Kein PH-WLAN"; }
+                    else if (Forced) { State = "Wacht"; Hint = "Fokus bis " + new DateTime(Interlocked.Read(ref wakeUntil)).ToString("HH:mm"); on = true; }
+                    else if (where == null) { State = "Schläft"; Hint = "Kein Uni-WLAN"; }
+                    else if (!Flag("beamer") && Native.Beamer) { State = "Schläft"; Hint = "Zweiter Bildschirm"; }
                     else if (FreeToday) { State = "Freizeit"; Hint = "den ganzen Tag"; }
                     else if (today.Awake(m)) { State = "Wacht"; Hint = where; on = true; }
-                    else if (UntilOn && m < Until) { State = "Wacht"; Hint = "bis " + Day.Text(Until); on = true; }
                     else { State = "Freizeit"; int n = today.Next(m); Hint = n < 0 ? "heute fertig" : "bis " + Day.Text(n); }
                     Awake = on;
                     if (!on) { counter.Clear(); continue; }
@@ -720,11 +743,13 @@ namespace XifezApp
                     if (what == 1) { Warn(p); continue; }
                     counter.Reset(p.Host);
                     Remember(p.Host);
+                    p.Kind = kind;
                     Attack(p);
                     // bleibt die Seite trotzdem offen ("Seite verlassen?"), eine Minute Ruhe geben
                     Thread.Sleep(800);
                     Page after = browser.Current();
                     if (after != null && after.Window == p.Window && after.Title == p.Title) snooze[p.Host] = DateTime.Now.AddMinutes(1);
+                    else if (p.Kind == Kind.Other && Closed != null) Closed(p);
                 }
                 catch (Exception ex) { App.Log("waechter", ex); }
             }
@@ -1006,7 +1031,6 @@ namespace XifezApp
         static int cross, calm;
         public static Palette P { get { return Guard.Awake ? Awake[cross] : Calm[calm]; } }
         public static Color CrossColor { get { return Cross[cross]; } }
-        public static Color NextCross { get { return Cross[(cross + 1) % Cross.Length]; } }
 
         public static void NextColor() { cross = (cross + 1) % Cross.Length; Settings.Set("kreuz", Awake[cross].Key); }
         public static void ToggleCalm() { calm = 1 - calm; Settings.Set("ruhe", Calm[calm].Key); }
@@ -1074,7 +1098,54 @@ namespace XifezApp
     // ==========================================================================
     // Das Fenster. Alles wird selbst gezeichnet; "Spot" ist eine Stelle zum Klicken.
     // ==========================================================================
-    class Spot { public Rectangle R; public Action Do; public string Id; }
+    // kleine Meldung unten rechts, nimmt den Fokus nicht weg und verschwindet von selbst
+    class Notice : Form
+    {
+        readonly string text, action;
+        bool hover;
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ExStyle |= 0x8 | 0x80 | 0x8000000; return p; } }
+
+        public Notice(string text, string action, Action click)
+        {
+            this.text = text; this.action = action;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            AutoScaleMode = AutoScaleMode.None;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            ClientSize = new Size(Theme.S(300), Theme.S(64));
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            Location = new Point(wa.Right - Width - Theme.S(12), wa.Bottom - Height - Theme.S(12));
+            Cursor = Cursors.Hand;
+            MouseEnter += delegate { hover = true; Invalidate(); };
+            MouseLeave += delegate { hover = false; Invalidate(); };
+            MouseClick += delegate { Close(); click(); };
+            var t = new System.Windows.Forms.Timer { Interval = 9000 };
+            t.Tick += delegate { if (!hover) Close(); };
+            FormClosed += delegate { t.Dispose(); };
+            t.Start();
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try { int v = 2; Native.DwmSetWindowAttribute(Handle, 33, ref v, 4); } catch (Exception) { }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette p = Theme.P;
+            e.Graphics.Clear(p.Bg);
+            const TextFormatFlags f = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
+            int m = Theme.S(18), w = TextRenderer.MeasureText(e.Graphics, action, Theme.Bold, Size.Empty, f).Width + Theme.S(4);
+            TextRenderer.DrawText(e.Graphics, text, Theme.Normal, new Rectangle(m, 0, Width - 2 * m - w - Theme.S(10), Height), p.Text, f);
+            TextRenderer.DrawText(e.Graphics, action, Theme.Bold, new Rectangle(Width - m - w, 0, w, Height), hover ? p.Text : p.Accent, f | TextFormatFlags.Right);
+        }
+    }
+
+    class Spot { public bool Repeat; public Rectangle R; public Action Do; public string Id; }
 
     class MainForm : Form
     {
@@ -1085,9 +1156,11 @@ namespace XifezApp
         readonly Bitmap[] faces = new Bitmap[12];           // Bilder 40-51: Blick und Blinzeln
         readonly NotifyIcon tray = new NotifyIcon();
         string page = "", hover, down, version = "v" + App.Version, lastState, lastHint;
-        int face = -1, day, actPage;
+        int face = -1, actPage;
+        Notice notice;
+        DateTime held = DateTime.MaxValue;                  // Pfeil gedrueckt halten
         IntPtr trayHandle;
-        bool quit, startHidden, round, checking, lastAwake;
+        bool quit, startHidden, round, checking, lastAwake, fired;
         DateTime blink = DateTime.Now.AddSeconds(3), versionReset = DateTime.MaxValue, nextUpdate = DateTime.Now.AddMinutes(1);
 
         static int S(float v) { return Theme.S(v); }
@@ -1105,20 +1178,20 @@ namespace XifezApp
             try { Icon = new Icon(App.InDir("xifez.ico"), S(24), S(24)); } catch (Exception ex) { App.Log("logo", ex); }
             Place();
             LoadFaces();
-            day = Day.Index(DateTime.Now);
 
             tray.Text = App.Name;
             TrayIcon();
             tray.MouseClick += delegate(object o, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Open(); };
             tray.ContextMenuStrip = new ContextMenuStrip();
             tray.ContextMenuStrip.Items.Add("Öffnen", null, delegate { Open(); });
-            var wake = new ToolStripMenuItem("30 Min überall wach");
+            var wake = new ToolStripMenuItem("Fokus");
             wake.Click += delegate { Guard.ToggleWake(); };
             tray.ContextMenuStrip.Items.Add(wake);
-            tray.ContextMenuStrip.Opening += delegate { wake.Checked = Guard.Forced; };
+            tray.ContextMenuStrip.Opening += delegate { wake.Checked = Guard.Forced; wake.Text = "Fokus, " + Span(Guard.Focus); };
             tray.ContextMenuStrip.Items.Add("Beenden", null, delegate { quit = true; Close(); });
             tray.Visible = true;
 
+            Guard.Closed = delegate(Page q) { OnUi(delegate { Offer(q); }); };
             timer.Tick += delegate { Tick(); };
             timer.Start();
         }
@@ -1211,6 +1284,11 @@ namespace XifezApp
             if (DateTime.Now > nextUpdate) { nextUpdate = DateTime.Now.AddHours(3); Check(false); }
             if (!Visible) return;
             if (DateTime.Now > versionReset) { version = "v" + App.Version; versionReset = DateTime.MaxValue; Invalidate(); }
+            if (down != null && DateTime.Now > held)
+            {
+                held = DateTime.Now.AddMilliseconds(90);
+                foreach (Spot q in spots) if (q.Id == down && q.Repeat) { q.Do(); fired = true; Invalidate(); break; }
+            }
             if (Guard.Awake != lastAwake) { lastAwake = Guard.Awake; Invalidate(); }
             if (page != "") return;
             // wach: schaut der Maus nach und blinzelt; sonst Augen zu
@@ -1244,7 +1322,7 @@ namespace XifezApp
             face = 0;
             foreach (bool awake in new[] { false, true })
             {
-                Guard.Awake = awake; Guard.State = awake ? "Wacht" : "Schläft"; Guard.Hint = awake ? "eduroam" : "Kein PH-WLAN";
+                Guard.Awake = awake; Guard.State = awake ? "Wacht" : "Schläft"; Guard.Hint = awake ? "eduroam" : "Kein Uni-WLAN";
                 foreach (string n in new[] { "", "Heute", "Zeiten", "Mehr", "Wo", "Wie streng", "Auftritt", "Aktionen", "Seiten" })
                 {
                     page = n;
@@ -1259,6 +1337,22 @@ namespace XifezApp
             }
             for (int i = 0; i < 3; i++) Theme.NextColor();
             tray.Visible = false;
+        }
+
+        // falsch geschlossen: Seite erlauben und wieder oeffnen
+        void Offer(Page q)
+        {
+            if (notice != null && !notice.IsDisposed) notice.Close();
+            notice = new Notice(q.Host + " ist zu", "Doch wichtig", delegate
+            {
+                Guard.Allow(q.Host, true);
+                string u = q.Url ?? q.Host;
+                if (u.IndexOf("://", StringComparison.Ordinal) < 0) u = "https://" + u;
+                Uri uri;
+                if (!Uri.TryCreate(u, UriKind.Absolute, out uri) || (uri.Scheme != "http" && uri.Scheme != "https")) return;
+                try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); } catch (Exception ex) { App.Log("oeffnen", ex); }
+            });
+            notice.Show();
         }
 
         void OnUi(Action a) { try { BeginInvoke(a); } catch (Exception) { } }
@@ -1324,11 +1418,12 @@ namespace XifezApp
         int Stepper(Graphics g, string id, int right, int mid, int width, string text, Action<int> change)
         {
             Palette p = Theme.P;
-            int a = S(18), h = S(40);
+            int a = S(22), h = S(40);
             var rr = new Rectangle(right - a, mid - h / 2, a, h);
             var rl = new Rectangle(right - width, mid - h / 2, a, h);
             TextRenderer.DrawText(g, "›", Theme.Title, rr, Add(id + "+", rr, delegate { change(1); }) ? p.Text : p.Muted, Mid);
             TextRenderer.DrawText(g, "‹", Theme.Title, rl, Add(id + "-", rl, delegate { change(-1); }) ? p.Text : p.Muted, Mid);
+            spots[spots.Count - 1].Repeat = spots[spots.Count - 2].Repeat = true;
             TextRenderer.DrawText(g, text, Theme.Normal, new Rectangle(rl.Right, rl.Top, rr.Left - rl.Right, h), p.Text, Mid);
             return rl.Left;
         }
@@ -1356,11 +1451,11 @@ namespace XifezApp
                 int lw = TextRenderer.MeasureText(g, "loaleo", Theme.Bold, Size.Empty, Base).Width;
                 TextRenderer.DrawText(g, "loaleo", Theme.Bold, new Rectangle(m, top, lw + S(4), head), p.Text, Lft);
                 float q = 6.5f * Theme.Scale, my = top + S(15);
-                // Punkt: naechste Kreuzfarbe
+                // Punkt: aktuelle Kreuzfarbe, Klick wechselt
                 var r = new Rectangle(m + lw + S(4), top + S(2), S(26), S(26));
                 float mx = r.X + r.Width / 2f;
                 bool hc = Add("kreuzfarbe", r, delegate { Theme.NextColor(); LoadFaces(); TrayIcon(); Invalidate(); });
-                using (var b = new SolidBrush(Theme.NextCross)) g.FillEllipse(b, mx - q, my - q, 2 * q, 2 * q);
+                using (var b = new SolidBrush(Theme.CrossColor)) g.FillEllipse(b, mx - q, my - q, 2 * q, 2 * q);
                 using (var pen = new Pen(hc ? p.Text : quiet, Math.Max(1f, 1.5f * Theme.Scale))) g.DrawEllipse(pen, mx - q, my - q, 2 * q, 2 * q);
                 // Halbkreis: Weiss oder Graphit, solange es nicht wacht
                 if (!Guard.Awake)
@@ -1408,7 +1503,10 @@ namespace XifezApp
             if (down == "kreuz") f.Offset(0, S(2));
             if (face >= 0 && faces[face] != null) g.DrawImageUnscaled(faces[face], f.Location);
             TextRenderer.DrawText(g, Guard.State, Theme.Title, new Rectangle(0, S(268), w, S(26)), p.Text, Mid);
-            TextRenderer.DrawText(g, Guard.Hint, Theme.Small, new Rectangle(S(20), S(293), w - S(40), S(20)), p.Muted, Mid | TextFormatFlags.EndEllipsis);
+            var hr = new Rectangle(S(60), S(290), w - S(120), S(26));
+            bool asleep = Guard.State == "Schläft";
+            bool hh = asleep && Add("wo", hr, delegate { Go("Wo"); });
+            TextRenderer.DrawText(g, Guard.Hint, Theme.Small, hr, hh ? p.Text : p.Muted, Mid | TextFormatFlags.EndEllipsis);
             int y = ClientSize.Height - S(46), c = (w - S(30)) / 3;
             Link(g, "Heute", new Rectangle(S(15), y, c, S(30)), delegate { Go("Heute"); }, false);
             Link(g, "Zeiten", new Rectangle(S(15) + c, y, c, S(30)), delegate { Go("Zeiten"); }, false);
@@ -1442,8 +1540,8 @@ namespace XifezApp
 
         void Choice(Graphics g, string text, int m, int w, int y, string value, Action<int> change)
         {
-            Label(g, text, m, y, w - 2 * m - S(106), false);
-            Stepper(g, text, w - m + S(4), y, S(106), value, change);
+            Label(g, text, m, y, w - 2 * m - S(130), false);
+            Stepper(g, text, w - m + S(6), y, S(130), value, change);
         }
 
         void Open(Graphics g, string text, int m, int w, int y, string value)
@@ -1457,56 +1555,76 @@ namespace XifezApp
         }
 
         // --- Seiten ---------------------------------------------------------------
+        static string Span(int min) { return min < 60 ? min + " Min" : (min / 60.0).ToString("0.#", System.Globalization.CultureInfo.GetCultureInfo("de-CH")) + " Std"; }
+
         void TodayPage(Graphics g, int m, int w)
         {
             int y = S(76), gap = S(44);
-            Toggle(g, "15 Minuten Pause", m, w, y, Guard.Paused, Guard.TogglePause);
-            Toggle(g, "Heute frei", m, w, y + gap, Guard.FreeToday, delegate { Guard.FreeToday = !Guard.FreeToday; });
-            Add("bis", new Rectangle(m, y + 2 * gap - S(20), w - 2 * m, S(40)), delegate { Guard.UntilOn = !Guard.UntilOn; });
-            Label(g, "Wach bis", m, y + 2 * gap, S(80), false);
-            Stepper(g, "bis", w - m - S(50), y + 2 * gap, S(80), Day.Text(Guard.Until), delegate(int d) { Guard.Until += d * 30; });
-            Switch(g, w - m, y + 2 * gap, Guard.UntilOn);
+            Add("fokus", new Rectangle(m, y - S(20), w - 2 * m, S(40)), Guard.ToggleWake);
+            Label(g, "Fokus", m, y, S(80), false);
+            Stepper(g, "fokus", w - m - S(50), y, S(104), Span(Guard.Focus), delegate(int d) { Guard.SetFocus(Guard.Focus + d * 30); });
+            Switch(g, w - m, y, Guard.Forced);
+            Toggle(g, "15 Minuten Pause", m, w, y + gap, Guard.Paused, Guard.TogglePause);
+            Toggle(g, "Heute frei", m, w, y + 2 * gap, Guard.FreeToday, delegate { Guard.FreeToday = !Guard.FreeToday; });
         }
 
+        // --- Woche zum Ziehen -------------------------------------------------------
+        // Waagrecht = Uhrzeit, senkrecht = Tage. Auf leer beginnen malt wach, auf voll beginnen radiert.
         static readonly string[] Days = { "Mo", "Di", "Mi", "Do", "Fr", "Sa", "So" };
-        static readonly string[] DayNames = { "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag" };
+        const int First = 12;                               // ab 06:00
+        Point dragFrom = new Point(-1, 0), dragTo;          // X = halbe Stunde, Y = Tag
+        bool dragOn;
+
+        RectangleF Grid { get { return new RectangleF(S(50), S(84), ClientSize.Width - S(70), S(28) * 7); } }
+
+        Point Slot(Point q)
+        {
+            RectangleF r = Grid;
+            return new Point(Math.Max(First, Math.Min(47, First + (int)Math.Floor((q.X - r.X) / r.Width * (48 - First)))), Math.Max(0, Math.Min(6, (int)Math.Floor((q.Y - r.Y) / S(28)))));
+        }
+
+        bool Dragged(int d, int i)
+        {
+            return dragFrom.X >= 0 && d >= Math.Min(dragFrom.Y, dragTo.Y) && d <= Math.Max(dragFrom.Y, dragTo.Y) && i >= Math.Min(dragFrom.X, dragTo.X) && i <= Math.Max(dragFrom.X, dragTo.X);
+        }
 
         void Times(Graphics g, int m, int w)
         {
             Palette p = Theme.P;
-            int y = S(68), gap = S(40), c = (w - 2 * m + S(12)) / 7;
-            for (int i = 0; i < 7; i++)
+            RectangleF r = Grid;
+            float c = r.Width / (48 - First);
+            for (int h = 6; h <= 24; h += 3)
+                TextRenderer.DrawText(g, h.ToString(), Theme.Small, new Rectangle((int)(r.X + (h * 2 - First) * c) - S(15), S(60), S(30), S(20)), p.Muted, Mid);
+            int today = Day.Index(DateTime.Now);
+            for (int d = 0; d < 7; d++)
             {
-                int n = i;
-                var r = new Rectangle(m - S(6) + i * c, y - S(18), c, S(36));
-                bool h = Add("d" + i, r, delegate { day = n; });
-                TextRenderer.DrawText(g, Days[i], i == day ? Theme.Bold : Theme.Normal, r, i == day || h ? p.Text : Guard.Plan(i).On ? p.Muted : Theme.Mix(p.Muted, p.Bg, 0.5f), Mid);
-                if (i == day) using (var b = new SolidBrush(p.Accent)) g.FillEllipse(b, r.X + r.Width / 2f - S(2.5f), y + S(12), S(5), S(5));
-            }
-            int now = day;
-            Day d = Guard.Plan(now);
-            y += S(46);
-            Toggle(g, DayNames[now], m, w, y, d.On, delegate { d.On = !d.On; Guard.SavePlan(now, d); });
-            if (d.On)
-            {
-                for (int i = 0; i < d.Spans.Count; i++)
+                int n = d;
+                float y = r.Y + d * S(28);
+                Day plan = Guard.Plan(d);
+                // Name des Tages: Klick leert den Tag oder fuellt ihn mit 8-12 und 13-17
+                var lr = new Rectangle(m - S(4), (int)y, S(32), S(28));
+                bool hv = Add("tag" + d, lr, delegate { Guard.SavePlan(n, plan.Any ? new Day() : Guard.Standard(0)); });
+                TextRenderer.DrawText(g, Days[d], d == today ? Theme.Bold : Theme.Normal, new Rectangle(m, lr.Y, S(28), lr.Height), hv || d == today ? p.Text : p.Muted, Lft);
+                var row = new RectangleF(r.X, y + S(4), r.Width, S(20));
+                using (GraphicsPath q = Theme.Round(row, S(5))) using (var b = new SolidBrush(p.FaceOn)) g.FillPath(b, q);
+                for (int i = First; i < 48; i++)
                 {
-                    int n = i;
-                    y += gap;
-                    int l = Stepper(g, "e" + i, w - m - S(34), y, S(80), Day.Text(d.Spans[i][1]), delegate(int k) { d.Shift(n, 1, k); Guard.SavePlan(now, d); });
-                    TextRenderer.DrawText(g, "–", Theme.Normal, new Rectangle(l - S(14), y - S(20), S(14), S(40)), p.Muted, Mid);
-                    Stepper(g, "a" + i, l - S(14), y, S(80), Day.Text(d.Spans[i][0]), delegate(int k) { d.Shift(n, 0, k); Guard.SavePlan(now, d); });
-                    var x = new Rectangle(w - m - S(20), y - S(15), S(26), S(30));
-                    TextRenderer.DrawText(g, "×", Theme.Title, x, Add("x" + i, x, delegate { d.Spans.RemoveAt(n); Guard.SavePlan(now, d); }) ? p.Text : p.Muted, Mid);
-                }
-                if (d.CanAdd)
-                {
-                    y += gap;
-                    var r = new Rectangle(m, y - S(15), S(130), S(30));
-                    TextRenderer.DrawText(g, "+ Zeitfenster", Theme.Bold, r, Add("neu", r, delegate { d.Add(); Guard.SavePlan(now, d); }) ? p.Text : p.Muted, Lft);
+                    if (!(Dragged(d, i) ? dragOn : plan.S[i])) continue;
+                    int e = i;
+                    while (e + 1 < 48 && (Dragged(d, e + 1) ? dragOn : plan.S[e + 1])) e++;
+                    using (GraphicsPath q = Theme.Round(new RectangleF(r.X + (i - First) * c + 0.5f, row.Y, (e - i + 1) * c - 1, row.Height), S(5)))
+                    using (var b = new SolidBrush(p.Accent)) g.FillPath(b, q);
+                    i = e;
                 }
             }
-            Link(g, "Auf alle Tage", new Rectangle(w / 2 - S(70), ClientSize.Height - S(50), S(140), S(40)), delegate { for (int i = 0; i < 7; i++) Guard.SavePlan(i, d); }, true);
+            string text = "Ziehen = wach, nochmal ziehen = frei";
+            if (dragFrom.X >= 0)
+            {
+                int a = Math.Min(dragFrom.Y, dragTo.Y), b = Math.Max(dragFrom.Y, dragTo.Y);
+                text = Days[a] + (b > a ? "–" + Days[b] : "") + "  " + Day.Text(Math.Min(dragFrom.X, dragTo.X) * 30) + "–" + Day.Text((Math.Max(dragFrom.X, dragTo.X) + 1) * 30) + (dragOn ? "  wach" : "  frei");
+            }
+            TextRenderer.DrawText(g, text, dragFrom.X >= 0 ? Theme.Bold : Theme.Small, new Rectangle(m, S(288), w - 2 * m, S(24)), dragFrom.X >= 0 ? p.Text : p.Muted, Mid);
+            Link(g, "Zurücksetzen", new Rectangle(w / 2 - S(70), ClientSize.Height - S(50), S(140), S(40)), delegate { for (int i = 0; i < 7; i++) Guard.SavePlan(i, Guard.Standard(i)); }, false);
         }
 
         static string Limit(int s) { return s < 0 ? "nie" : s < 60 ? "sofort" : s / 60 + " Min"; }
@@ -1517,9 +1635,9 @@ namespace XifezApp
         {
             int y = S(76), gap = S(44), n = 0;
             for (int i = 0; i < Acts.Names.Length; i++) if (Guard.ActOn(i)) n++;
-            Open(g, "Wo", m, w, y, Guard.Everywhere ? "überall" : "PH-WLAN");
-            Open(g, "Wie streng", m, w, y + gap, Limit(Guard.Social[Guard.SocialIndex]) + " / " + Limit(Guard.Other[Guard.OtherIndex]));
-            Open(g, "Auftritt", m, w, y + 2 * gap, Sizes[Size0] + ", " + n + (n == 1 ? " Aktion" : " Aktionen"));
+            Open(g, "Wo", m, w, y, Guard.Everywhere ? "überall" : "Uni-WLAN");
+            Open(g, "Wie streng", m, w, y + gap, "Social Media " + (Guard.SocialIndex == 0 ? "" : "nach ") + Limit(Guard.Social[Guard.SocialIndex]));
+            Open(g, "Auftritt", m, w, y + 2 * gap, n + (n == 1 ? " Aktion" : " Aktionen"));
             Open(g, "Seiten", m, w, y + 3 * gap, "");
         }
 
@@ -1534,8 +1652,9 @@ namespace XifezApp
                 bool on = Guard.LoadSites().IsSchool(net);
                 Toggle(g, net, m, w, y + gap, on, delegate { Guard.AllowWifi(net, !on); });
             }
+            Toggle(g, "Am Beamer schlafen", m, w, y + 2 * gap, !Guard.Flag("beamer"), delegate { Guard.Flip("beamer"); });
             bool auto = Autostart.On;
-            Toggle(g, "Mit Windows starten", m, w, y + 2 * gap, auto, delegate { Autostart.On = !auto; });
+            Toggle(g, "Mit Windows starten", m, w, y + 3 * gap, auto, delegate { Autostart.On = !auto; });
         }
 
         void Strict(Graphics g, int m, int w)
@@ -1543,14 +1662,14 @@ namespace XifezApp
             int y = S(76), gap = S(44);
             Choice(g, "Social Media", m, w, y, Limit(Guard.Social[Guard.SocialIndex]), delegate(int d) { Settings.Set("social", Math.Max(0, Math.Min(Guard.Social.Length - 1, Guard.SocialIndex + d)).ToString()); });
             Choice(g, "Andere Seiten", m, w, y + gap, Limit(Guard.Other[Guard.OtherIndex]), delegate(int d) { Settings.Set("andere", Math.Max(0, Math.Min(Guard.Other.Length - 1, Guard.OtherIndex + d)).ToString()); });
-            Toggle(g, "Vorwarnung", m, w, y + 2 * gap, Guard.Flag("warnung"), delegate { Guard.Flip("warnung"); });
+            Toggle(g, "10 Sekunden vorher warnen", m, w, y + 2 * gap, Guard.Flag("warnung"), delegate { Guard.Flip("warnung"); });
         }
 
         void Show(Graphics g, int m, int w)
         {
             int y = S(76), gap = S(44);
             Choice(g, "Grösse", m, w, y, Sizes[Size0], delegate(int d) { Settings.Set("groesse", Math.Max(0, Math.Min(2, Size0 + d)).ToString()); });
-            Toggle(g, "Steigerung", m, w, y + gap, Guard.Flag("steigerung"), delegate { Guard.Flip("steigerung"); });
+            Choice(g, "Reihenfolge", m, w, y + gap, Guard.Flag("steigerung") ? "immer fieser" : "zufällig", delegate { Guard.Flip("steigerung"); });
             Open(g, "Aktionen", m, w, y + 2 * gap, "");
         }
 
@@ -1601,9 +1720,11 @@ namespace XifezApp
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
+            if (dragFrom.X >= 0) { Point q = Slot(e.Location); if (q != dragTo) { dragTo = q; Invalidate(); } return; }
             Spot s = At(e.Location);
             string id = s == null ? null : s.Id;
-            if (id != hover) { hover = id; Cursor = s == null ? Cursors.Default : Cursors.Hand; Invalidate(); }
+            if (page == "Zeiten" && Grid.Contains(e.Location)) { hover = null; Cursor = Cursors.Cross; return; }
+            if (id != hover || Cursor == Cursors.Cross) { hover = id; Cursor = s == null ? Cursors.Default : Cursors.Hand; Invalidate(); }
             base.OnMouseMove(e);
         }
 
@@ -1614,19 +1735,38 @@ namespace XifezApp
             if (e.Button == MouseButtons.Left)
             {
                 Spot s = At(e.Location);
-                if (s == null) { Native.ReleaseCapture(); Native.SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero); }   // Fenster verschieben
-                else { down = s.Id; Invalidate(); }
+                if (page == "Zeiten" && Grid.Contains(e.Location))
+                {
+                    dragFrom = dragTo = Slot(e.Location);
+                    dragOn = !Guard.Plan(dragFrom.Y).S[dragFrom.X];
+                    Invalidate();
+                }
+                else if (s == null) { Native.ReleaseCapture(); Native.SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero); }   // Fenster verschieben
+                else { down = s.Id; held = DateTime.Now.AddMilliseconds(450); fired = false; Invalidate(); }
             }
             base.OnMouseDown(e);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
+            if (dragFrom.X >= 0)
+            {
+                for (int d = Math.Min(dragFrom.Y, dragTo.Y); d <= Math.Max(dragFrom.Y, dragTo.Y); d++)
+                {
+                    Day plan = Guard.Plan(d);
+                    plan.Set(Math.Min(dragFrom.X, dragTo.X), Math.Max(dragFrom.X, dragTo.X), dragOn);
+                    Guard.SavePlan(d, plan);
+                }
+                dragFrom.X = -1;
+                Invalidate();
+                return;
+            }
             string was = down;
+            bool repeated = fired;
             down = null;
             Spot s = At(e.Location);
             Invalidate();
-            if (e.Button == MouseButtons.Left && s != null && s.Id == was) { s.Do(); Invalidate(); }
+            if (e.Button == MouseButtons.Left && s != null && s.Id == was && !repeated) { s.Do(); Invalidate(); }
             base.OnMouseUp(e);
         }
 
@@ -1647,9 +1787,10 @@ namespace XifezApp
         static void MoveSettings()
         {
             if (Settings.Int("liste", 1) < 2) { Guard.Allow("uzh.ch", true); Settings.Set("liste", "2"); }
+            if (Settings.Int("liste", 1) < 3) { Guard.MergeSites(); Settings.Set("liste", "3"); }
             if (Settings.Get("am1", "") + Settings.Get("am2", "") + Settings.Get("pm1", "") + Settings.Get("pm2", "") != "" && Settings.Get("plan0", "") == "")
-                for (int i = 0; i < 7; i++)
-                    Guard.SavePlan(i, Day.Parse((i < 5 ? "1;" : "0;") + Settings.Int("am1", 480) + "-" + Settings.Int("am2", 720) + ";" + Settings.Int("pm1", 780) + "-" + Settings.Int("pm2", 1020)));
+                for (int i = 0; i < 5; i++)
+                    Guard.SavePlan(i, Day.Parse("1;" + Settings.Int("am1", 480) + "-" + Settings.Int("am2", 720) + ";" + Settings.Int("pm1", 780) + "-" + Settings.Int("pm2", 1020)));
             if (Settings.Get("minuten", "") != "" && Settings.Get("andere", "") == "")
             {
                 int best = 0;

@@ -60,7 +60,16 @@ namespace XifezApp
         static bool In(List<string> list, string host)
         {
             foreach (string d in list)
-                if (host == d || host.EndsWith("." + d, StringComparison.Ordinal)) return true;
+            {
+                if (d.IndexOf('*') >= 0)
+                {
+                    // "*moodle*" irgendwo, "uni-*" am Anfang eines Teils der Adresse
+                    string w = d.Trim('*');
+                    if (w.Length < 3) continue;
+                    if (d[0] == '*' ? host.Contains(w) : ("." + host).Contains("." + w)) return true;
+                }
+                else if (host == d || host.EndsWith("." + d, StringComparison.Ordinal)) return true;
+            }
             return false;
         }
 
@@ -77,6 +86,25 @@ namespace XifezApp
             string n = (network ?? "").ToLowerInvariant();
             foreach (string w in Wifi) if (n.Contains(w)) return true;
             return false;
+        }
+
+        // neue Eintraege der mitgelieferten Liste (zwischen den zwei Marken) in eine bestehende Liste uebernehmen
+        public static List<string> Merge(List<string> mine, IEnumerable<string> shipped, string from, string to)
+        {
+            bool inside = false;
+            var add = new List<string>();
+            Sites have = Parse(mine);
+            foreach (string raw in shipped)
+            {
+                string l = raw.Trim();
+                if (l == from) inside = true;
+                else if (l == to) inside = false;
+                if (inside && l.Length > 0 && !have.Allowed.Contains(l) && !have.Social.Contains(l)) add.Add(l);
+            }
+            int at = mine.FindIndex(delegate(string x) { return x.Trim().ToLowerInvariant().StartsWith("[erlaubt"); });
+            if (at < 0) { mine.Add("[Erlaubt]"); at = mine.Count - 1; }
+            mine.InsertRange(at + 1, add);
+            return mine;
         }
 
         // aktuelles WLAN in [WLAN] eintragen oder alle passenden Eintraege streichen
@@ -125,62 +153,44 @@ namespace XifezApp
         }
     }
 
-    // Wachzeiten eines Tages in Minuten seit Mitternacht, bis zu drei Zeitfenster
+    // Wachzeiten eines Tages: 48 halbe Stunden
     public class Day
     {
-        public bool On = true;
-        public readonly List<int[]> Spans = new List<int[]>();
+        public readonly bool[] S = new bool[48];
 
+        // neu: "0011..." (48 Zeichen); bis 1.2: "1;480-720;780-1020"
         public static Day Parse(string text)
         {
             var d = new Day();
-            string[] p = (text ?? "").Split(';');
-            d.On = p[0] == "1";
-            for (int i = 1; i < p.Length && d.Spans.Count < 3; i++)
+            text = text ?? "";
+            if (text.Length == 48 && text.IndexOf(';') < 0) { for (int i = 0; i < 48; i++) d.S[i] = text[i] == '1'; return d; }
+            string[] p = text.Split(';');
+            if (p[0] != "1") return d;
+            for (int i = 1; i < p.Length; i++)
             {
                 string[] q = p[i].Split('-');
                 int a, b;
-                if (q.Length == 2 && int.TryParse(q[0], out a) && int.TryParse(q[1], out b) && a >= 0 && a < b && b <= 1440) d.Spans.Add(new[] { a, b });
+                if (q.Length == 2 && int.TryParse(q[0], out a) && int.TryParse(q[1], out b)) d.Set(a / 30, b / 30 - 1, true);
             }
             return d;
         }
 
         public override string ToString()
         {
-            var sb = new StringBuilder(On ? "1" : "0");
-            foreach (int[] s in Spans) sb.Append(';').Append(s[0]).Append('-').Append(s[1]);
+            var sb = new StringBuilder();
+            foreach (bool b in S) sb.Append(b ? '1' : '0');
             return sb.ToString();
         }
 
-        public bool Awake(int m)
-        {
-            if (On) foreach (int[] s in Spans) if (m >= s[0] && m < s[1]) return true;
-            return false;
-        }
+        public void Set(int from, int to, bool on) { for (int i = Math.Max(0, from); i <= Math.Min(47, to); i++) S[i] = on; }
+        public bool Any { get { return Array.IndexOf(S, true) >= 0; } }
+        public bool Awake(int m) { return S[m / 30]; }
 
         // naechster Beginn heute, sonst -1
         public int Next(int m)
         {
-            if (On) foreach (int[] s in Spans) if (s[0] > m) return s[0];
+            for (int i = m / 30 + 1; i < 48; i++) if (S[i]) return i * 30;
             return -1;
-        }
-
-        // Anfang (end = 0) oder Ende (1) um halbe Stunden schieben; Fenster ueberlappen nie
-        public void Shift(int i, int end, int dir)
-        {
-            int lo = end == 1 ? Spans[i][0] + 30 : i == 0 ? 0 : Spans[i - 1][1];
-            int hi = end == 0 ? Spans[i][1] - 30 : i == Spans.Count - 1 ? 1440 : Spans[i + 1][0];
-            int v = Spans[i][end] + dir * 30;
-            if (v >= lo && v <= hi) Spans[i][end] = v;
-        }
-
-        public bool CanAdd { get { return Spans.Count < 3 && (Spans.Count == 0 || Spans[Spans.Count - 1][1] <= 1410); } }
-
-        public void Add()
-        {
-            if (!CanAdd) return;
-            int a = Spans.Count == 0 ? 480 : Math.Min(1410, Spans[Spans.Count - 1][1] + 60);
-            Spans.Add(new[] { a, Math.Min(1440, a + 120) });
         }
 
         // Montag = 0
