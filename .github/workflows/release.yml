@@ -55,7 +55,7 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           function Shot($n) { $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$out\$n.png"); $g.Dispose(); $i.Dispose() }
           Start-Process $exe '--wach'; Start-Sleep 2
-          Start-Process msedge '--no-first-run --start-maximized https://example.org https://www.youtube.com'
+          Start-Process msedge '--no-first-run --start-maximized https://www.youtube.com https://example.org'
           function Titles { (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { $_.MainWindowTitle }) -join ' | ' }
           $seen = ''
           for ($n = 10; $n -lt 50; $n++) { Start-Sleep -Milliseconds 700; Shot "edge-$n"; $t = Titles; if ($t -ne $seen) { $seen = $t; Write-Output "::notice title=Edge $n::$t" } }
