@@ -1,19 +1,86 @@
 # Xifez - deine Seiten. Eine Adresse pro Zeile, Unterseiten zaehlen mit.
+# *wort* passt ueberall in der Adresse, wort* am Anfang (uni-* passt zu www.uni-graz.at).
 # Speichern genuegt, die App liest die Liste von selbst neu ein.
 
 [WLAN]
-phsg
 eduroam
 
 [Erlaubt]
-# PH und Schule
-phsg.ch
-olat.ch
-uzh.ch
-sg.ch
+# Hochschulen
+edu
+ac.at
+ac.uk
+*moodle*
+*olat*
+*ilias*
+*studip*
+uni-*
+tu-*
+th-*
+fh-*
+hs-*
+ph-*
+instructure.com
+blackboard.com
 edu-id.ch
 switch.ch
 eduroam.org
+ethz.ch
+epfl.ch
+uzh.ch
+unibe.ch
+unibas.ch
+unisg.ch
+unilu.ch
+unifr.ch
+unine.ch
+unil.ch
+unige.ch
+usi.ch
+zhaw.ch
+zhdk.ch
+fhnw.ch
+hslu.ch
+ost.ch
+bfh.ch
+fhgr.ch
+hes-so.ch
+supsi.ch
+phsg.ch
+phzh.ch
+phbern.ch
+phlu.ch
+phtg.ch
+phgr.ch
+fhv.at
+fu-berlin.de
+hu-berlin.de
+rwth-aachen.de
+lmu.de
+tum.de
+# Forschen und Lernen
+doi.org
+jstor.org
+springer.com
+sciencedirect.com
+wiley.com
+tandfonline.com
+researchgate.net
+arxiv.org
+nih.gov
+zotero.org
+overleaf.com
+notion.so
+notion.com
+quizlet.com
+studyflix.de
+github.com
+stackoverflow.com
+perplexity.ai
+zoom.us
+webex.com
+bahn.de
+# Schule
 lehrplan.ch
 zebis.ch
 lmvz.ch
@@ -23,7 +90,6 @@ slsp.ch
 learningapps.org
 csunplugged.org
 scratch.mit.edu
-loaxleo.github.io
 # Microsoft 365
 office.com
 office.net

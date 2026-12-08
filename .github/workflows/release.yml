@@ -78,5 +78,7 @@ jobs:
           $v = [regex]::Match((Get-Content src/App.cs -Raw), 'const string Version = "([0-9.]+)"').Groups[1].Value
           $tags = gh release list --json tagName --jq '.[].tagName'
           if ($tags -contains "v$v") { exit 0 }
-          git log -1 --format=%B | Where-Object { $_ -notmatch '^(Co-Authored-By|Claude-Session):' } | Set-Content notes.txt -Encoding UTF8
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $notes = git log -1 --format=%B | Where-Object { $_ -notmatch '^(Co-Authored-By|Claude-Session):' }
+          [IO.File]::WriteAllLines("$PWD\notes.txt", [string[]]$notes)
           gh release create "v$v" Xifez.zip --title "v$v" --notes-file notes.txt --target $env:GITHUB_SHA
