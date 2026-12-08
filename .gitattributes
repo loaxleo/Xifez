@@ -1,0 +1,6 @@
+*.ps1 -text
+*.cmd -text
+*.cs -text
+*.txt -text
+*.png binary
+*.ico binary
