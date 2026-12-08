@@ -1,0 +1,76 @@
+name: Release
+on:
+  push:
+    branches: [main, test]
+    paths: ['src/**', 'Install.cmd', '.github/workflows/release.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: ZIP
+        run: Compress-Archive -Path Install.cmd, README.md, src -DestinationPath Xifez.zip
+      - name: Test
+        run: |
+          $dl = "$env:USERPROFILE\Downloads"; New-Item -ItemType Directory $dl -Force | Out-Null
+          Copy-Item Xifez.zip "$dl\Xifez (1).zip"
+          # alte App "Kreuz" nachstellen: Einstellungen muessen mitkommen
+          New-Item -ItemType Directory "$env:LOCALAPPDATA\Kreuz", "$env:LOCALAPPDATA\Programs\Kreuz" -Force | Out-Null
+          Set-Content "$env:LOCALAPPDATA\Kreuz\einstellungen.ini" 'kreuz=blau'; Set-Content "$env:LOCALAPPDATA\Programs\Kreuz\Kreuz.exe" 'x'
+          Set-Content "$dl\fremd.txt" 'x'; Compress-Archive "$dl\fremd.txt" "$dl\fremd.zip" -Force
+          Expand-Archive Xifez.zip "$dl\Xifez"
+          Start-Process "$dl\Xifez\Install.cmd"
+          for ($i = 0; $i -lt 60 -and ((Test-Path "$dl\Xifez") -or -not (Get-Process Xifez -ErrorAction SilentlyContinue)); $i++) { Start-Sleep 1 }
+          Start-Sleep 5
+          if (-not (Get-Process Xifez -ErrorAction SilentlyContinue)) { throw 'App laeuft nicht' }
+          if (Test-Path "$dl\Xifez") { throw 'Ordner nicht geloescht' }
+          if (Test-Path "$dl\Xifez (1).zip") { throw 'ZIP nicht geloescht' }
+          if (-not (Test-Path "$dl\fremd.zip")) { throw 'Fremde ZIP geloescht' }
+          if (-not (Select-String 'kreuz=blau' "$env:LOCALAPPDATA\Xifez\einstellungen.ini")) { throw 'Einstellungen nicht uebernommen' }
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Kreuz") { throw 'Alte App noch da' }
+          $log = "$env:LOCALAPPDATA\Xifez\protokoll.txt"
+          if (Test-Path $log) { Get-Content $log; throw 'Fehler im Protokoll' }
+          & "$env:LOCALAPPDATA\Programs\Xifez\Setup.ps1" -Uninstall -Quiet
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Xifez") { throw 'Nicht sauber deinstalliert' }
+      - name: Bilder vom Fenster und Probelauf mit Edge
+        if: github.ref == 'refs/heads/test'
+        continue-on-error: true
+        run: |
+          Expand-Archive Xifez.zip "$env:RUNNER_TEMP\k"
+          & "$env:RUNNER_TEMP\k\src\Setup.ps1" -Quiet
+        # Setup endet mit exit, darum weiter im naechsten Schritt
+      - name: Probelauf
+        if: github.ref == 'refs/heads/test'
+        continue-on-error: true
+        run: |
+          $exe = "$env:LOCALAPPDATA\Programs\Xifez\Xifez.exe"; $out = "$PWD\bilder"
+          Get-Process Xifez -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+          Start-Process $exe "--bilder `"$out`"" -Wait
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($n) { $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$out\$n.png"); $g.Dispose(); $i.Dispose() }
+          Start-Process $exe '--wach'; Start-Sleep 2
+          Start-Process msedge '--no-first-run --start-maximized https://example.org https://www.youtube.com'
+          for ($n = 10; $n -lt 40; $n++) { Start-Sleep -Milliseconds 700; Shot "edge-$n" }
+          Get-Process msedge | Where-Object MainWindowTitle | ForEach-Object { $_.MainWindowTitle } | Set-Content "$out\titel.txt"
+          Copy-Item "$env:LOCALAPPDATA\Xifez\*.*" $out -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/test'
+        with:
+          name: bilder
+          path: bilder
+      - name: Tag und Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = [regex]::Match((Get-Content src/App.cs -Raw), 'const string Version = "([0-9.]+)"').Groups[1].Value
+          $tags = gh release list --json tagName --jq '.[].tagName'
+          if ($tags -contains "v$v") { exit 0 }
+          git log -1 --format=%B | Where-Object { $_ -notmatch '^(Co-Authored-By|Claude-Session):' } | Set-Content notes.txt -Encoding UTF8
+          gh release create "v$v" Xifez.zip --title "v$v" --notes-file notes.txt --target $env:GITHUB_SHA
