@@ -1,15 +1,16 @@
 # Xifez
 
-«Zefix», rückwärts. Ein kleines Kreuz für Studenten: Es rollt im Uni-WLAN herein und schliesst Tabs, die nichts mit dem Studium zu tun haben.
+«Zefix», rückwärts. Ein kleines Kreuz für Schüler und Studenten: Es rollt herein und schliesst Tabs und Apps, die vom Lernen ablenken.
 
 **[Xifez herunterladen](https://github.com/loaxleo/Xifez/releases/latest/download/Xifez.zip)** (Windows 10 und 11)
 
 - **Klick auf das Kreuz:** weckt es oder legt es schlafen, überall
 - **Pomodoro:** 25 Minuten Fokus, 5 Minuten frei, bis zum Klick auf das Kreuz
 - **Wann:** Wochenplan zum Ziehen, dazu «Heute frei»
-- **Wo:** in eduroam, in weiteren WLANs oder überall; am Beamer schläft es
-- **Wie streng:** Social Media sofort, andere Seiten nach 3 Minuten, beides einstellbar
+- **Wo:** überall oder nur im Lern-WLAN, zum Beispiel eduroam; am Beamer schläft es
+- **Wie streng:** Social Media und Spieleseiten sofort, andere Seiten nach 3 Minuten, beides einstellbar
 - **Animationen:** sieben Farben, drei Grössen, acht Aktionen, zufällig oder immer fieser
+- **Auch Apps:** schliesst Instagram, Netflix, Snapchat, Discord und Co. als Desktop-App; andere Programme bleiben unberührt
 - **Falsch geschlossen?** Klick auf «Doch wichtig»: Die Seite geht wieder auf und bleibt erlaubt
 - Brave, Chrome, Edge, Firefox, Vivaldi, Opera; waagrechte und senkrechte Tabs, auch eingeklappt
 - Alles bleibt auf dem PC. Ins Internet geht nur die Suche nach Updates

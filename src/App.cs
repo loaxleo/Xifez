@@ -1,4 +1,4 @@
-﻿// Xifez (Zefix rueckwaerts) - ein Kreuz rollt herein und schliesst Tabs, die nichts mit dem Studium zu tun haben.
+﻿// Xifez (Zefix rueckwaerts) - ein Kreuz rollt herein und schliesst Tabs, die nichts mit Schule oder Studium zu tun haben.
 // Wird beim Installieren auf dem PC gebaut (C# 5, .NET Framework 4).
 using System;
 using System.Collections.Generic;
@@ -26,7 +26,7 @@ namespace XifezApp
 {
     static class App
     {
-        public const string Version = "1.4.2";
+        public const string Version = "1.5.0";
         public const string Name = "Xifez";
         public const string Repo = "loaxleo/Xifez";
         public static readonly string Exe = Application.ExecutablePath;
@@ -102,6 +102,7 @@ namespace XifezApp
     {
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
@@ -176,6 +177,7 @@ namespace XifezApp
         public IntPtr Window;
         public string Host, Title, Url;
         public AutomationElement Tab;
+        public bool App;                            // ganzes Programmfenster statt Tab
         public Kind Kind;
     }
 
@@ -189,12 +191,32 @@ namespace XifezApp
         string lastTitle, lastHost, lastUrl;
         DateTime nextSearch = DateTime.MinValue;
 
-        static bool IsBrowser(IntPtr h)
+        static string ProcessName(IntPtr h)
         {
             uint pid;
             Native.GetWindowThreadProcessId(h, out pid);
-            try { using (Process p = Process.GetProcessById((int)pid)) return Known.Contains(p.ProcessName); }
-            catch { return false; }
+            try { using (Process p = Process.GetProcessById((int)pid)) return p.ProcessName; }
+            catch (Exception) { return ""; }
+        }
+
+        IntPtr appWindow;
+        bool appHasTabs;
+
+        // Programmfenster einer Social-Media-App oder null
+        Page AsApp(IntPtr h, string process, string title, bool browser)
+        {
+            if (title.Length == 0 || (browser && Sites.HasBrowserName(title))) return null;
+            bool store = process.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase) || process.Equals("WWAHost", StringComparison.OrdinalIgnoreCase);
+            Sites s = Guard.LoadSites();
+            string host = s.AppHost(process, title, browser || store);
+            if (host == null || s.Of(host) != Kind.Social) return null;
+            if (browser)
+            {
+                // zur Sicherheit: Ein Fenster mit Tabs ist nie eine App
+                if (h != appWindow) { appHasTabs = Find(AutomationElement.FromHandle(h), ControlType.TabItem).Count > 0; appWindow = h; }
+                if (appHasTabs) return null;
+            }
+            return new Page { Window = h, Host = host, Title = title, App = true };
         }
 
         // Elemente der Browser-Leiste, ohne in die Webseite selbst hineinzugehen
@@ -237,7 +259,11 @@ namespace XifezApp
         public Page Current()
         {
             IntPtr h = Native.Front();
-            if (h == IntPtr.Zero || !IsBrowser(h)) return null;
+            if (h == IntPtr.Zero) return null;
+            string process = ProcessName(h);
+            bool browser = Known.Contains(process);
+            Page app = AsApp(h, process, Native.Title(h), browser);
+            if (app != null || !browser) return app;
             if (h != window) { window = h; address = null; lastHost = null; lastTitle = null; nextSearch = DateTime.MinValue; }
             string title = Native.Title(h), host = null;
             bool typing = false, read = false;
@@ -567,7 +593,7 @@ namespace XifezApp
     // ==========================================================================
     static class Guard
     {
-        public static volatile string State = "Schläft", Hint = "Kein Uni-WLAN";
+        public static volatile string State = "Schläft", Hint = "Nicht im Lern-WLAN";
         public static Action<Page> Closed;                       // eine andere Seite wurde geschlossen: "Doch wichtig" anbieten
         public static volatile bool Awake;
         // von Hand: Klick auf das Kreuz. Wach gilt ueberall bis zum naechsten Klick (spaetestens 4 Uhr frueh),
@@ -638,7 +664,7 @@ namespace XifezApp
                 }
                 else if (now < sleepUntil) { State = "Schläft"; Hint = sleepUntil.Date > now.Date ? "bis morgen" : "bis " + sleepUntil.ToString("HH:mm"); off = true; }
                 else if (now < wakeUntil) { State = "Wacht"; Hint = "bis du klickst"; on = true; }
-                else if (where == null) { State = "Schläft"; Hint = "Kein Uni-WLAN"; }
+                else if (where == null) { State = "Schläft"; Hint = "Nicht im Lern-WLAN"; }
                 else if (!Flag("beamer") && Native.Beamer) { State = "Schläft"; Hint = "Zweiter Bildschirm"; }
                 else if (FreeToday) { State = "Freizeit"; Hint = "den ganzen Tag"; }
                 else if (today.Awake(m)) { State = "Wacht"; Hint = where; on = true; }
@@ -727,9 +753,38 @@ namespace XifezApp
                 try
                 {
                     var mine = new List<string>(File.ReadAllLines(SitesFile, Encoding.UTF8));
-                    File.WriteAllLines(SitesFile, Sites.Merge(mine, File.ReadAllLines(App.InDir("seiten.txt"), Encoding.UTF8), "# Hochschulen", "# Schule").ToArray(), new UTF8Encoding(false));
+                    File.WriteAllLines(SitesFile, Sites.Merge(mine, File.ReadAllLines(App.InDir("seiten.txt"), Encoding.UTF8), Settings.Int("liste", 1) < 3 ? "# Hochschulen" : "# Lernplattformen", "# Schule").ToArray(), new UTF8Encoding(false));
                 }
                 catch (Exception ex) { App.Log("seiten", ex); }
+            }
+        }
+
+        // Abschnitt [Apps] an eine bestehende Liste anhaengen
+        public static void MergeApps()
+        {
+            if (LoadSites().Apps.Count > 0) return;
+            lock (fileLock)
+            {
+                try
+                {
+                    string all = File.ReadAllText(App.InDir("seiten.txt"), Encoding.UTF8);
+                    int at = all.IndexOf("[Apps]", StringComparison.Ordinal);
+                    if (at >= 0) File.AppendAllText(SitesFile, "\r\n" + all.Substring(at), new UTF8Encoding(false));
+                }
+                catch (Exception ex) { App.Log("apps", ex); }
+            }
+        }
+
+        // Spieleseiten zu Social Media dazunehmen, ausser sie sind schon eingeordnet
+        public static void MergeGames()
+        {
+            bool inside = false;
+            foreach (string raw in File.ReadAllLines(App.InDir("seiten.txt"), Encoding.UTF8))
+            {
+                string l = raw.Trim();
+                if (l == "# Spiele") inside = true;
+                else if (l.StartsWith("[")) inside = false;
+                else if (inside && l.Length > 0 && LoadSites().Of(l) == Kind.Other) AddSocial(l);
             }
         }
 
@@ -836,7 +891,7 @@ namespace XifezApp
                     // bleibt die Seite trotzdem offen ("Seite verlassen?"), eine Minute Ruhe geben
                     Thread.Sleep(800);
                     Page after = browser.Current();
-                    if (after != null && after.Window == p.Window && after.Host == p.Host && (p.Tab != null ? Browser.Alive(p.Tab) : after.Title == p.Title)) snooze[p.Host] = DateTime.Now.AddMinutes(1);
+                    if (after != null && after.Window == p.Window && after.Host == p.Host && (p.App || (p.Tab != null ? Browser.Alive(p.Tab) : after.Title == p.Title))) snooze[p.Host] = DateTime.Now.AddMinutes(1);
                     else if (p.Kind == Kind.Other && Closed != null) Closed(p);
                 }
                 catch (Exception ex) { App.Log("waechter", ex); }
@@ -846,8 +901,21 @@ namespace XifezApp
         // sucht den Tab auf dem Bildschirm und fotografiert ihn
         static Bitmap Locate(Page p, out AutomationElement tab, out Rectangle scr, out Rectangle r, out Rectangle cover, out Color strip)
         {
-            tab = Browser.ActiveTab(p.Window);
             scr = Screen.FromHandle(p.Window).Bounds;
+            if (p.App)
+            {
+                // App: ein gezeichneter Tab mit ihrem Namen auf der Titelleiste
+                Native.RECT w;
+                Native.GetWindowRect(p.Window, out w);
+                float z0 = Theme.Scale;
+                var size = new Size((int)(200 * z0), (int)(34 * z0));
+                int x = Math.Max(scr.Left + (int)(8 * z0), Math.Min(scr.Right - size.Width, w.L + (int)(48 * z0)));
+                r = cover = new Rectangle(x, Math.Max(scr.Top + (int)(4 * z0), w.T), size.Width, size.Height);
+                strip = Color.Empty;
+                tab = null;
+                return Picture.Make(size, p.Title);
+            }
+            tab = Browser.ActiveTab(p.Window);
             r = Rectangle.Empty;
             if (tab != null)
             {
@@ -897,7 +965,10 @@ namespace XifezApp
                     Stage.Play(NextAct(p.Host), r, cover, scr, pic, strip, delegate
                     {
                         p.Tab = tab;
-                        if (Awake) Browser.Close(p.Window, tab, delegate { Page q = browser.Current(); return q != null && q.Window == p.Window && q.Host == p.Host; });
+                        Func<bool> same = delegate { Page q = browser.Current(); return q != null && q.Window == p.Window && q.Host == p.Host && q.App == p.App; };
+                        if (!Awake) return;
+                        if (!p.App) Browser.Close(p.Window, tab, same);
+                        else if (same()) Native.PostMessage(p.Window, 0x10, IntPtr.Zero, IntPtr.Zero);   // WM_CLOSE, nie abschiessen
                     });
             }
         }
@@ -1430,7 +1501,7 @@ namespace XifezApp
             face = 0;
             foreach (bool awake in new[] { false, true })
             {
-                Guard.Awake = awake; Guard.State = awake ? "Wacht" : "Schläft"; Guard.Hint = awake ? "eduroam" : "Kein Uni-WLAN";
+                Guard.Awake = awake; Guard.State = awake ? "Wacht" : "Schläft"; Guard.Hint = awake ? "eduroam" : "Nicht im Lern-WLAN";
                 foreach (string n in new[] { "", "Zeiten", "Mehr", "Wo", "Wie streng", "Animationen", "Seiten" })
                 {
                     page = n;
@@ -1758,7 +1829,7 @@ namespace XifezApp
         {
             int y = S(76), gap = S(44), n = 0;
             for (int i = 0; i < Acts.Names.Length; i++) if (Guard.ActOn(i)) n++;
-            Open(g, "Wo", m, w, y, Guard.Everywhere ? "überall" : "Uni-WLAN");
+            Open(g, "Wo", m, w, y, Guard.Everywhere ? "überall" : "Lern-WLAN");
             Open(g, "Wie streng", m, w, y + gap, "Social Media " + (Guard.SocialIndex == 0 ? "" : "nach ") + Limit(Guard.Social[Guard.SocialIndex]));
             Open(g, "Animationen", m, w, y + 2 * gap, n + " von " + Acts.Names.Length);
             Open(g, "Seiten", m, w, y + 3 * gap, "");
@@ -1915,10 +1986,14 @@ namespace XifezApp
         // Einstellungen aus 1.0 uebernehmen
         static void MoveSettings()
         {
+            // neu installiert: ueberall wachen, denn nicht jede Schule hat eduroam. Die Liste ist schon aktuell.
+            if (Settings.Get("liste", "") == "") { Guard.Everywhere = true; Guard.LoadSites(); Settings.Set("liste", "6"); }
             if (Settings.Int("liste", 1) < 2) { Guard.Allow("uzh.ch", true); Settings.Set("liste", "2"); }
             if (Settings.Int("liste", 1) < 3) { Guard.MergeSites(); Settings.Set("liste", "3"); }
             // Instagram steht in keiner Liste mehr: wieder zu Social Media
             if (Settings.Int("liste", 1) < 4) { if (Guard.LoadSites().Of("instagram.com") == Kind.Other) Guard.AddSocial("instagram.com"); Settings.Set("liste", "4"); }
+            if (Settings.Int("liste", 1) < 5) { Guard.MergeApps(); Settings.Set("liste", "5"); }
+            if (Settings.Int("liste", 1) < 6) { Guard.MergeSites(); Guard.MergeGames(); Settings.Set("liste", "6"); }
             if (Settings.Get("am1", "") + Settings.Get("am2", "") + Settings.Get("pm1", "") + Settings.Get("pm2", "") != "" && Settings.Get("plan0", "") == "")
                 for (int i = 0; i < 5; i++)
                     Guard.SavePlan(i, Day.Parse("1;" + Settings.Int("am1", 480) + "-" + Settings.Int("am2", 720) + ";" + Settings.Int("pm1", 780) + "-" + Settings.Int("pm2", 1020)));
