@@ -80,6 +80,28 @@ perplexity.ai
 zoom.us
 webex.com
 bahn.de
+# Lernplattformen
+*schule*
+*schulportal*
+*gymnasium*
+*iserv*
+*mebis*
+bycs.de
+eduvidual.at
+lms.at
+webuntis.com
+itslearning.com
+schabi.ch
+educa.ch
+antolin.westermann.de
+anton.app
+sofatutor.com
+simpleclub.com
+studysmarter.de
+khanacademy.org
+geogebra.org
+desmos.com
+wolframalpha.com
 # Schule
 lehrplan.ch
 zebis.ch
@@ -152,3 +174,43 @@ disneyplus.com
 primevideo.com
 joyn.at
 joyn.de
+# Spiele
+roblox.com
+steampowered.com
+steamcommunity.com
+epicgames.com
+poki.com
+poki.de
+crazygames.com
+crazygames.de
+spielaffe.de
+1001spiele.de
+jetztspielen.de
+friv.com
+
+[Apps]
+# Name der App = Seite, zu der sie gehoert. Geschlossen wird nur, was bei Social Media steht.
+instagram = instagram.com
+tiktok = tiktok.com
+youtube = youtube.com
+facebook = facebook.com
+x = x.com
+twitter = twitter.com
+threads = threads.com
+reddit = reddit.com
+snapchat = snapchat.com
+pinterest = pinterest.com
+tumblr = tumblr.com
+9gag = 9gag.com
+twitch = twitch.tv
+discord = discord.com
+netflix = netflix.com
+disney+ = disneyplus.com
+prime video = primevideo.com
+amazon prime video = primevideo.com
+joyn = joyn.at
+roblox = roblox.com
+robloxplayerbeta = roblox.com
+steam = steampowered.com
+steamwebhelper = steampowered.com
+epicgameslauncher = epicgames.com

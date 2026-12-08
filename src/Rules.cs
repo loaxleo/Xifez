@@ -12,20 +12,29 @@ namespace XifezApp
     // seiten.txt: Abschnitte [WLAN], [Erlaubt], [Social Media]
     public class Sites
     {
+        public readonly Dictionary<string, string> Apps = new Dictionary<string, string>();   // App -> Seite
         public readonly List<string> Wifi = new List<string>(), Allowed = new List<string>(), Social = new List<string>();
 
         public static Sites Parse(IEnumerable<string> lines)
         {
             var s = new Sites();
             List<string> cur = null;
+            bool apps = false;
             foreach (string raw in lines)
             {
                 string l = raw.Trim().ToLowerInvariant();
                 if (l.Length == 0 || l[0] == '#') continue;
                 if (l[0] == '[')
                 {
+                    apps = l.StartsWith("[apps");
                     cur = l.StartsWith("[wlan") ? s.Wifi : l.StartsWith("[erlaubt") ? s.Allowed : l.StartsWith("[social") ? s.Social : null;
                     continue;
+                }
+                if (apps)
+                {
+                    int eq = l.IndexOf('=');
+                    string host = eq > 0 ? Host(l.Substring(eq + 1)) : null;
+                    if (host != null) s.Apps[l.Substring(0, eq).Trim()] = host;
                 }
                 if (cur == null) continue;
                 string v = cur == s.Wifi ? l : Host(l) ?? l;
@@ -105,6 +114,26 @@ namespace XifezApp
             if (at < 0) { mine.Add("[Erlaubt]"); at = mine.Count - 1; }
             mine.InsertRange(at + 1, add);
             return mine;
+        }
+
+        // Titel normaler Browserfenster enthalten immer den Namen des Browsers, installierte Web-Apps nicht
+        public static bool HasBrowserName(string title)
+        {
+            return Regex.IsMatch(title, @"\b(Brave|Chrome|Chromium|Edge|Firefox|Vivaldi|Opera|LibreWolf|Zen Browser)\b", RegexOptions.IgnoreCase);
+        }
+
+        // Seite, zu der ein App-Fenster gehoert, oder null.
+        // byTitle nur fuer Web- und Store-Apps: Der Titel muss mit dem Namen der App beginnen ("Instagram - Feed").
+        // Andere Programme zaehlen nur ueber ihren Programmnamen, damit "Instagram Analyse.docx" in Word offen bleibt.
+        public string AppHost(string process, string title, bool byTitle)
+        {
+            string p = (process ?? "").ToLowerInvariant(), t = Regex.Replace((title ?? "").ToLowerInvariant(), @"^\(\d+\+?\)\s*", "").Trim(), best = null;
+            foreach (string name in Apps.Keys)
+            {
+                bool hit = byTitle ? t == name || t.StartsWith(name + " ", StringComparison.Ordinal) : name.Length > 2 && p == name.Replace(" ", "");
+                if (hit && (best == null || name.Length > best.Length)) best = name;
+            }
+            return best == null ? null : Apps[best];
         }
 
         // aktuelles WLAN in [WLAN] eintragen oder alle passenden Eintraege streichen
