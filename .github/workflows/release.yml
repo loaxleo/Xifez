@@ -56,8 +56,14 @@ jobs:
           function Shot($n) { $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$out\$n.png"); $g.Dispose(); $i.Dispose() }
           Start-Process $exe '--wach'; Start-Sleep 2
           Start-Process msedge '--no-first-run --start-maximized https://example.org https://www.youtube.com'
-          for ($n = 10; $n -lt 40; $n++) { Start-Sleep -Milliseconds 700; Shot "edge-$n" }
-          Get-Process msedge | Where-Object MainWindowTitle | ForEach-Object { $_.MainWindowTitle } | Set-Content "$out\titel.txt"
+          function Titles { (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { $_.MainWindowTitle }) -join ' | ' }
+          $seen = ''
+          for ($n = 10; $n -lt 50; $n++) { Start-Sleep -Milliseconds 700; Shot "edge-$n"; $t = Titles; if ($t -ne $seen) { $seen = $t; Write-Output "::notice title=Edge $n::$t" } }
+          $ini = (Get-Content "$env:LOCALAPPDATA\Xifez\einstellungen.ini") -join '; '
+          $log = if (Test-Path "$env:LOCALAPPDATA\Xifez\protokoll.txt") { (Get-Content "$env:LOCALAPPDATA\Xifez\protokoll.txt") -join '; ' } else { 'leer' }
+          Write-Output "::notice title=Einstellungen::$ini"
+          Write-Output "::notice title=Protokoll::$log"
+          Write-Output "::notice title=Bilder::$((Get-ChildItem $out -Filter *.png).Count)"
           Copy-Item "$env:LOCALAPPDATA\Xifez\*.*" $out -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/test'
