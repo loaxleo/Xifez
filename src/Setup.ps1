@@ -14,7 +14,7 @@ $Exe       = Join-Path $Dir 'Xifez.exe'
 $Key       = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\loaleoXifez'
 $RunKey    = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $Links     = @('Programs', 'Desktop') | ForEach-Object { Join-Path ([Environment]::GetFolderPath($_)) "$Name.lnk" }
-$SrcFiles  = 'App.cs', 'Acts.cs', 'Rules.cs', 'Setup.ps1', 'xifez.png', 'xifez.ico', 'seiten.txt'
+$SrcFiles  = 'App.cs', 'Acts.cs', 'Rules.cs', 'Setup.ps1', 'xifez.png', 'gesicht.png', 'xifez.ico', 'seiten.txt'
 $ZipFiles  = @('Install.cmd', 'README.md') + ($SrcFiles | ForEach-Object { "src/$_" })
 
 # Vor 1.2 hiess die App "Kreuz": Einstellungen mitnehmen, alte App entfernen

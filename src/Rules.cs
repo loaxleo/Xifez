@@ -193,9 +193,34 @@ namespace XifezApp
             return -1;
         }
 
+        // Beginn des naechsten Zeitfensters nach der laufenden Zeit, sonst -1
+        public int NextStart(int m)
+        {
+            for (int i = m / 30 + 1; i < 48; i++) if (S[i] && !S[i - 1]) return i * 30;
+            return -1;
+        }
+
         // Montag = 0
         public static int Index(DateTime d) { return ((int)d.DayOfWeek + 6) % 7; }
         public static string Text(int min) { return (min / 60).ToString("00") + ":" + (min % 60).ToString("00"); }
+    }
+
+    // 25 Minuten Fokus, 5 Minuten frei, bis man es ausschaltet
+    public class Pomodoro
+    {
+        public const int Work = 25 * 60, Break = 5 * 60;
+        public readonly bool Working;
+        public readonly int Round, Left;        // Left = Sekunden bis zum Wechsel
+
+        public Pomodoro(double seconds)
+        {
+            int s = (int)Math.Max(0, seconds), t = s % (Work + Break);
+            Round = s / (Work + Break) + 1;
+            Working = t < Work;
+            Left = Working ? Work - t : Work + Break - t;
+        }
+
+        public string Clock { get { return Left / 60 + ":" + (Left % 60).ToString("00"); } }
     }
 
     // zaehlt, wie lange eine Seite im Vordergrund ist
