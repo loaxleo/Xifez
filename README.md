@@ -4,17 +4,19 @@
 
 **[Xifez herunterladen](https://github.com/loaxleo/Xifez/releases/latest/download/Xifez.zip)** (Windows 10 und 11)
 
-- **Wann:** Wochenplan zum Ziehen, dazu Fokus, Pause und «Heute frei»
+- **Klick auf das Kreuz:** weckt es oder legt es schlafen, überall
+- **Pomodoro:** 25 Minuten Fokus, 5 Minuten frei, bis zum Klick auf das Kreuz
+- **Wann:** Wochenplan zum Ziehen, dazu «Heute frei»
 - **Wo:** in eduroam, in weiteren WLANs oder überall; am Beamer schläft es
 - **Wie streng:** Social Media sofort, andere Seiten nach 3 Minuten, beides einstellbar
-- **Auftritt:** sieben Farben, drei Grössen, acht Aktionen, zufällig oder immer fieser
+- **Animationen:** sieben Farben, drei Grössen, acht Aktionen, zufällig oder immer fieser
 - **Falsch geschlossen?** Klick auf «Doch wichtig»: Die Seite geht wieder auf und bleibt erlaubt
 - Brave, Chrome, Edge, Firefox, Vivaldi, Opera; waagrechte und senkrechte Tabs, auch eingeklappt
 - Alles bleibt auf dem PC. Ins Internet geht nur die Suche nach Updates
 
 **Installieren:** ZIP entpacken, `Install.cmd` doppelklicken. Falls Windows warnt: «Weitere Informationen → Trotzdem ausführen». ZIP und Ordner löschen sich danach selbst.
 
-**Ausprobieren:** Klick auf das Kreuz im Fenster, oder «Heute → Fokus» einschalten und YouTube öffnen.
+**Ausprobieren:** Unter «Mehr → Animationen» lässt sich jede Aktion vorführen. Für den Ernstfall das Kreuz wecken und YouTube öffnen.
 
 **Updates:** kommen als kleine Zeile im Fenster. Von Hand suchen: Klick auf die Versionsnummer.
 
