@@ -6,14 +6,14 @@
 
 - **Klick auf das Kreuz:** weckt es oder legt es schlafen, überall
 - **Pomodoro:** 25 Minuten Fokus, 5 Minuten frei, bis zum Klick auf das Kreuz
-- **Wann:** Wochenplan zum Ziehen, dazu «Heute frei»
+- **Wann:** Wochenplan zum Ziehen oder Kalender verbinden (Google, Apple, Outlook, per Abo-Link, ohne Konto), dazu «Heute frei». Die Zeiten gelten auch in [Etsik](https://github.com/loaxleo/Etsik)
 - **Wo:** überall oder nur im Lern-WLAN, zum Beispiel eduroam; am Beamer schläft es
 - **Wie streng:** Social Media und Spieleseiten sofort, andere Seiten nach 3 Minuten, beides einstellbar
 - **Animationen:** sieben Farben, drei Grössen, acht Aktionen, zufällig oder immer fieser
 - **Auch Apps:** schliesst Instagram, Netflix, Snapchat, Discord und Co. als Desktop-App; andere Programme bleiben unberührt
 - **Falsch geschlossen?** Klick auf «Doch wichtig»: Die Seite geht wieder auf und bleibt erlaubt
 - Brave, Chrome, Edge, Firefox, Vivaldi, Opera; waagrechte und senkrechte Tabs, auch eingeklappt
-- Alles bleibt auf dem PC. Ins Internet geht nur die Suche nach Updates
+- Alles bleibt auf dem PC. Ins Internet gehen nur die Suche nach Updates und, falls verbunden, der Kalender
 
 **Installieren:** ZIP entpacken, `Install.cmd` doppelklicken. Falls Windows warnt: «Weitere Informationen → Trotzdem ausführen». ZIP und Ordner löschen sich danach selbst.
 
@@ -23,4 +23,4 @@
 
 **Deinstallieren:** Windows-Einstellungen → Apps → Xifez
 
-**Technik:** C# (WinForms), wird beim Installieren mit dem Windows-eigenen Compiler gebaut. Die Versionsnummer steht in `src/App.cs` (`const string Version`); ein Push auf `main` mit neuer Nummer testet die App auf Windows und erstellt Tag und Release.
+**Technik:** C# (WinForms), wird beim Installieren mit dem Windows-eigenen Compiler gebaut. Die Versionsnummer steht in `src/App.cs` (`const string Version`); ein Push auf `main` mit neuer Nummer testet die App auf Windows und erstellt Tag und Release. Die Zeiten liegen in `%LOCALAPPDATA%\loaleo\zeiten.ini`, gemeinsam mit Etsik; `src/Zeiten.cs` ist in beiden Repos dieselbe Datei.

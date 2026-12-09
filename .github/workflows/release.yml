@@ -34,10 +34,13 @@ jobs:
           if (-not (Test-Path "$dl\fremd.zip")) { throw 'Fremde ZIP geloescht' }
           if (-not (Select-String 'kreuz=blau' "$env:LOCALAPPDATA\Xifez\einstellungen.ini")) { throw 'Einstellungen nicht uebernommen' }
           if (Test-Path "$env:LOCALAPPDATA\Programs\Kreuz") { throw 'Alte App noch da' }
+          # Woche liegt in der gemeinsamen Datei mit Etsik
+          if (-not (Select-String 'woche0=[01]{48}' "$env:LOCALAPPDATA\loaleo\zeiten.ini" -Quiet)) { throw 'Zeiten nicht angelegt' }
           $log = "$env:LOCALAPPDATA\Xifez\protokoll.txt"
           if (Test-Path $log) { Get-Content $log; throw 'Fehler im Protokoll' }
           & "$env:LOCALAPPDATA\Programs\Xifez\Setup.ps1" -Uninstall -Quiet
           if (Test-Path "$env:LOCALAPPDATA\Programs\Xifez") { throw 'Nicht sauber deinstalliert' }
+          if (Test-Path "$env:LOCALAPPDATA\loaleo\zeiten.ini") { throw 'Zeiten nicht geloescht' }
       - name: Bilder vom Fenster und Probelauf mit Edge
         if: github.ref == 'refs/heads/test'
         continue-on-error: true

@@ -17,6 +17,7 @@ using System.Threading;
 using System.Windows.Automation;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using LoaleoZeiten;
 
 [assembly: AssemblyTitle("Xifez")]
 [assembly: AssemblyProduct("Xifez")]
@@ -26,7 +27,7 @@ namespace XifezApp
 {
     static class App
     {
-        public const string Version = "1.5.0";
+        public const string Version = "1.6.0";
         public const string Name = "Xifez";
         public const string Repo = "loaxleo/Xifez";
         public static readonly string Exe = Application.ExecutablePath;
@@ -615,7 +616,7 @@ namespace XifezApp
                 wakeUntil = sleepUntil = DateTime.MinValue;
                 if (sleep)
                 {
-                    int n = Plan(Day.Index(now)).NextStart(now.Hour * 60 + now.Minute);
+                    int n = On(now).NextStart(now.Hour * 60 + now.Minute);
                     sleepUntil = now.Date.AddMinutes(n < 0 ? 1440 : n);
                 }
                 else wakeUntil = now.Date.AddHours(now.Hour < 4 ? 4 : 28);
@@ -648,7 +649,7 @@ namespace XifezApp
                 Network = school ?? (nets.Count > 0 ? nets[0] : null);
                 string where = school ?? (Everywhere ? "überall" : null);
                 int m = now.Hour * 60 + now.Minute;
-                Day today = Plan(Day.Index(now));
+                Day today = On(now);
                 // Laptop war laenger zugeklappt: Pomodoro ist vorbei
                 if (Math.Abs((now - lastUpdate).TotalMinutes) > 10) pomodoro = DateTime.MaxValue;
                 lastUpdate = now;
@@ -685,12 +686,18 @@ namespace XifezApp
 
         // Plan pro Tag, Montag = 0
         public static Day Standard(int i) { return Day.Parse(i < 5 ? "1;480-720;780-1020" : ""); }
-        public static Day Plan(int i)
+        // Woche und Kalender liegen in der gemeinsamen Datei mit Etsik (Zeiten.cs)
+        public static Day Plan(int i) { return Make(Zeiten.Week(i)) ?? Standard(i); }
+        public static void SavePlan(int i, Day d) { Zeiten.SetWeek(i, d.S); }
+        // ein bestimmter Tag: aus dem Kalender, sonst aus der Woche
+        public static Day On(DateTime t) { return Make(Zeiten.On(t.Date)) ?? Standard(Day.Index(t)); }
+        static Day Make(bool[] s)
         {
-            string t = Settings.Get("plan" + i, null);
-            return t == null ? Standard(i) : Day.Parse(t);
+            if (s == null) return null;
+            var d = new Day();
+            Array.Copy(s, d.S, 48);
+            return d;
         }
-        public static void SavePlan(int i, Day d) { Settings.Set("plan" + i, d.ToString()); }
 
         // nur fuer heute
         static string Today { get { return DateTime.Now.ToString("yyyy-MM-dd"); } }
@@ -872,6 +879,7 @@ namespace XifezApp
                         netCheck = now.AddSeconds(10);
                         List<string> found = Net.Connected();
                         lock (stateLock) nets = found;
+                        Zeiten.RefreshSoon();               // Kalender, hoechstens einmal pro Stunde
                     }
                     Refresh();
                     if (!Awake) { counter.Clear(); continue; }
@@ -1502,7 +1510,7 @@ namespace XifezApp
             foreach (bool awake in new[] { false, true })
             {
                 Guard.Awake = awake; Guard.State = awake ? "Wacht" : "Schläft"; Guard.Hint = awake ? "eduroam" : "Nicht im Lern-WLAN";
-                foreach (string n in new[] { "", "Zeiten", "Mehr", "Wo", "Wie streng", "Animationen", "Seiten" })
+                foreach (string n in new[] { "", "Zeiten", "Kalender", "Mehr", "Wo", "Wie streng", "Animationen", "Seiten" })
                 {
                     page = n;
                     using (var b = new Bitmap(Width, Height))
@@ -1665,9 +1673,18 @@ namespace XifezApp
                 var r = new Rectangle(m - S(2), top, S(160), head);
                 bool h = Add("back", r, GoBack);
                 TextRenderer.DrawText(g, "‹  " + page.ToUpperInvariant(), Theme.SmallBold, r, h ? p.Text : p.Muted, Lft);
+                if (page == "Zeiten")
+                {
+                    // oben rechts: Kalender verbinden oder der verbundene Kalender
+                    string k = Linked ? Zeiten.CalendarName : "Kalender";
+                    int kw = TextRenderer.MeasureText(g, k, Theme.Small, Size.Empty, Base).Width + S(6);
+                    var kr = new Rectangle(w - m - kw, top, kw, head);
+                    TextRenderer.DrawText(g, k, Theme.SmallBold, kr, Add("kal", kr, delegate { Go("Kalender"); }) ? p.Text : p.Muted, Rgt);
+                }
                 switch (page)
                 {
                     case "Zeiten": Times(g, m, w); break;
+                    case "Kalender": CalendarPage(g, m, w); break;
                     case "Mehr": More(g, m, w); break;
                     case "Wo": Where(g, m, w); break;
                     case "Wie streng": Strict(g, m, w); break;
@@ -1727,6 +1744,7 @@ namespace XifezApp
             switch (page)
             {
                 case "Wo": case "Wie streng": case "Animationen": case "Seiten": Go("Mehr"); break;
+                case "Kalender": Go("Zeiten"); break;
                 default: Go(""); break;
             }
         }
@@ -1789,14 +1807,17 @@ namespace XifezApp
             for (int h = 6; h <= 24; h += 3)
                 TextRenderer.DrawText(g, h.ToString(), Theme.Small, new Rectangle((int)(r.X + (h * 2 - First) * c) - S(15), S(60), S(30), S(20)), p.Muted, Mid);
             int today = Day.Index(DateTime.Now);
+            bool linked = Linked;
+            DateTime monday = DateTime.Today.AddDays(-today);
             for (int d = 0; d < 7; d++)
             {
                 int n = d;
                 float y = r.Y + d * S(28);
-                Day plan = Guard.Plan(d);
+                // mit Kalender: diese Woche, wie sie im Kalender steht (nur anschauen)
+                Day plan = linked ? Guard.On(monday.AddDays(d)) : Guard.Plan(d);
                 // Name des Tages: Klick leert den Tag oder fuellt ihn mit 8-12 und 13-17
                 var lr = new Rectangle(m - S(4), (int)y, S(32), S(28));
-                bool hv = Add("tag" + d, lr, delegate { Guard.SavePlan(n, plan.Any ? new Day() : Guard.Standard(0)); });
+                bool hv = !linked && Add("tag" + d, lr, delegate { Guard.SavePlan(n, plan.Any ? new Day() : Guard.Standard(0)); });
                 TextRenderer.DrawText(g, Days[d], d == today ? Theme.Bold : Theme.Normal, new Rectangle(m, lr.Y, S(28), lr.Height), hv || d == today ? p.Text : p.Muted, Lft);
                 var row = new RectangleF(r.X, y + S(4), r.Width, S(20));
                 using (GraphicsPath q = Theme.Round(row, S(5))) using (var b = new SolidBrush(p.FaceOn)) g.FillPath(b, q);
@@ -1810,15 +1831,98 @@ namespace XifezApp
                     i = e;
                 }
             }
-            string text = "Ziehen = wach, nochmal ziehen = frei";
+            string text = linked ? "Diese Woche aus " + Zeiten.CalendarName + (Zeiten.CalendarName == "Kalender" ? "" : "-Kalender") : "Ziehen = wach, nochmal ziehen = frei";
             if (dragFrom.X >= 0)
             {
                 int a = Math.Min(dragFrom.Y, dragTo.Y), b = Math.Max(dragFrom.Y, dragTo.Y);
                 text = Days[a] + (b > a ? "–" + Days[b] : "") + "  " + Day.Text(Math.Min(dragFrom.X, dragTo.X) * 30) + "–" + Day.Text((Math.Max(dragFrom.X, dragTo.X) + 1) * 30) + (dragOn ? "  wach" : "  frei");
             }
             TextRenderer.DrawText(g, text, dragFrom.X >= 0 ? Theme.Bold : Theme.Small, new Rectangle(m, S(288), w - 2 * m, S(24)), dragFrom.X >= 0 ? p.Text : p.Muted, Mid);
+            if (linked) { Link(g, "Heute frei", new Rectangle(m, ClientSize.Height - S(50), w - 2 * m, S(40)), delegate { Guard.FreeToday = !Guard.FreeToday; }, Guard.FreeToday); return; }
             Link(g, "Heute frei", new Rectangle(m, ClientSize.Height - S(50), w / 2 - m, S(40)), delegate { Guard.FreeToday = !Guard.FreeToday; }, Guard.FreeToday);
             Link(g, "Zurücksetzen", new Rectangle(w / 2, ClientSize.Height - S(50), w / 2 - m, S(40)), delegate { for (int i = 0; i < 7; i++) Guard.SavePlan(i, Guard.Standard(i)); }, false);
+        }
+
+        // --- Kalender ----------------------------------------------------------------
+        // Gilt auch fuer Etsik: beide lesen dieselbe Datei. Kein Konto, nur der Abo-Link des Kalenders.
+        static bool Linked { get { return Zeiten.Calendar != null; } }
+        bool linking;
+
+        void CalendarPage(Graphics g, int m, int w)
+        {
+            Palette p = Theme.P;
+            const TextFormatFlags wrap = TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+            int bottom = ClientSize.Height - S(50);
+            if (Linked)
+            {
+                string name = Zeiten.CalendarName;
+                Label(g, (name == "Kalender" ? "Kalender" : name + "-Kalender") + " verbunden", m, S(80), w - 2 * m, false);
+                DateTime? f = Zeiten.Fetched;
+                string when = f == null ? "noch nie abgerufen" : "abgerufen " + (f.Value.Date == DateTime.Today ? "heute " : f.Value.ToString("dd.MM. ")) + f.Value.ToString("HH:mm");
+                TextRenderer.DrawText(g, when, Theme.Small, new Rectangle(m, S(98), w - 2 * m, S(24)), p.Muted, Lft);
+                TextRenderer.DrawText(g, "Neue Termine kommen von selbst, etwa jede Stunde. Etsik nutzt dieselben Zeiten.",
+                    Theme.Small, new Rectangle(m, S(134), w - 2 * m, S(60)), p.Muted, wrap);
+                Link(g, "Aktualisieren", new Rectangle(m, bottom, w / 2 - m, S(40)), delegate { Link(Zeiten.Calendar); }, false);
+                Link(g, "Trennen", new Rectangle(w / 2, bottom, w / 2 - m, S(40)), delegate { Zeiten.Disconnect(); Invalidate(); }, false);
+                return;
+            }
+            TextRenderer.DrawText(g, "Abo-Link des Kalenders kopieren, dann hier einfügen. Gilt auch für Etsik, ohne Konto.",
+                Theme.Normal, new Rectangle(m, S(66), w - 2 * m, S(48)), p.Text, wrap);
+            string[] how =
+            {
+                "Google: Einstellungen › Kalender › Privatadresse im iCal-Format",
+                "Apple: iCloud-Kalender teilen › Öffentlicher Kalender › Link kopieren",
+                "Outlook: Einstellungen › Kalender › Freigegebene Kalender › Kalender veröffentlichen › ICS",
+            };
+            int y = S(122);
+            foreach (string h in how)
+            {
+                TextRenderer.DrawText(g, h, Theme.Small, new Rectangle(m, y, w - 2 * m, S(36)), p.Muted, wrap);
+                y += S(40);
+            }
+            TextRenderer.DrawText(g, "Am besten ein eigener Kalender nur für Stundenplan oder Arbeit.", Theme.Small, new Rectangle(m, y, w - 2 * m, S(36)), p.Muted, wrap);
+            // selten gebraucht: Woche aus einer Tabelle, darum nur klein
+            var tr = new Rectangle(m, bottom - S(26), w - 2 * m, S(22));
+            TextRenderer.DrawText(g, "oder Tabelle laden (Excel, CSV)", Theme.Small, tr, Add("tabelle", tr, OpenTable) ? p.Text : p.Off, Mid);
+            Link(g, "Link einfügen", new Rectangle(m, bottom, w - 2 * m, S(40)), delegate
+            {
+                string t = null;
+                try { t = Clipboard.GetText(); } catch (Exception) { }
+                Link(t);
+            }, true);
+        }
+
+        void Link(string text)
+        {
+            if (linking) return;
+            if (Zeiten.CleanLink(text) == null) { Say("Zuerst den Link kopieren", 4); return; }
+            linking = true;
+            Say("Verbinde …", 0);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string err;
+                try { err = Zeiten.Connect(text); } catch (Exception ex) { App.Log("kalender", ex); err = "Ging nicht"; }
+                OnUi(delegate
+                {
+                    linking = false;
+                    Say(err ?? Zeiten.CalendarName + " verbunden", 4);
+                    Guard.Refresh();
+                    if (err == null && page == "Kalender") Go("Zeiten");
+                });
+            });
+        }
+
+        void OpenTable()
+        {
+            using (var d = new OpenFileDialog { Filter = "Tabelle (*.xlsx;*.csv;*.txt)|*.xlsx;*.csv;*.txt", Title = "Woche aus Tabelle" })
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                int n = 0;
+                try { n = Zeiten.Import(d.FileName); } catch (Exception ex) { App.Log("tabelle", ex); }
+                Say(n > 0 ? n + " Zeiten übernommen" : "Keine Zeiten erkannt", 4);
+                Guard.Refresh();
+                if (n > 0) Go("Zeiten");
+            }
         }
 
         static string Limit(int s) { return s < 0 ? "nie" : s < 60 ? "sofort" : s / 60 + " Min"; }
@@ -1923,7 +2027,7 @@ namespace XifezApp
             if (dragFrom.X >= 0) { Point q = Slot(e.Location); if (q != dragTo) { dragTo = q; Invalidate(); } return; }
             Spot s = At(e.Location);
             string id = s == null ? null : s.Id;
-            if (page == "Zeiten" && Grid.Contains(e.Location)) { hover = null; Cursor = Cursors.Cross; return; }
+            if (page == "Zeiten" && !Linked && Grid.Contains(e.Location)) { hover = null; Cursor = Cursors.Cross; return; }
             if (id != hover || Cursor == Cursors.Cross) { hover = id; Cursor = s == null ? Cursors.Default : Cursors.Hand; Invalidate(); }
             base.OnMouseMove(e);
         }
@@ -1935,7 +2039,7 @@ namespace XifezApp
             if (e.Button == MouseButtons.Left)
             {
                 Spot s = At(e.Location);
-                if (page == "Zeiten" && Grid.Contains(e.Location))
+                if (page == "Zeiten" && !Linked && Grid.Contains(e.Location))
                 {
                     dragFrom = dragTo = Slot(e.Location);
                     dragOn = !Guard.Plan(dragFrom.Y).S[dragFrom.X];
@@ -1996,7 +2100,14 @@ namespace XifezApp
             if (Settings.Int("liste", 1) < 6) { Guard.MergeSites(); Guard.MergeGames(); Settings.Set("liste", "6"); }
             if (Settings.Get("am1", "") + Settings.Get("am2", "") + Settings.Get("pm1", "") + Settings.Get("pm2", "") != "" && Settings.Get("plan0", "") == "")
                 for (int i = 0; i < 5; i++)
-                    Guard.SavePlan(i, Day.Parse("1;" + Settings.Int("am1", 480) + "-" + Settings.Int("am2", 720) + ";" + Settings.Int("pm1", 780) + "-" + Settings.Int("pm2", 1020)));
+                    Settings.Set("plan" + i, Day.Parse("1;" + Settings.Int("am1", 480) + "-" + Settings.Int("am2", 720) + ";" + Settings.Int("pm1", 780) + "-" + Settings.Int("pm2", 1020)).ToString());
+            // bis 1.5 lag die Woche nur in Xifez: in die gemeinsame Datei mit Etsik, ausser Etsik hat schon eine
+            if (!Zeiten.HasWeek)
+            {
+                var w = new bool[7][];
+                for (int i = 0; i < 7; i++) { string t = Settings.Get("plan" + i, null); w[i] = (t == null ? Guard.Standard(i) : Day.Parse(t)).S; }
+                try { Zeiten.SetWeeks(w); } catch (Exception ex) { App.Log("zeiten", ex); }
+            }
             if (Settings.Get("minuten", "") != "" && Settings.Get("andere", "") == "")
             {
                 int best = 0;

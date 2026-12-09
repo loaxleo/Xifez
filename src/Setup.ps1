@@ -14,7 +14,7 @@ $Exe       = Join-Path $Dir 'Xifez.exe'
 $Key       = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\loaleoXifez'
 $RunKey    = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $Links     = @('Programs', 'Desktop') | ForEach-Object { Join-Path ([Environment]::GetFolderPath($_)) "$Name.lnk" }
-$SrcFiles  = 'App.cs', 'Acts.cs', 'Rules.cs', 'Setup.ps1', 'xifez.png', 'gesicht.png', 'xifez.ico', 'seiten.txt'
+$SrcFiles  = 'App.cs', 'Acts.cs', 'Rules.cs', 'Zeiten.cs', 'Setup.ps1', 'xifez.png', 'gesicht.png', 'xifez.ico', 'seiten.txt'
 $ZipFiles  = @('Install.cmd', 'README.md') + ($SrcFiles | ForEach-Object { "src/$_" })
 
 # Vor 1.2 hiess die App "Kreuz": Einstellungen mitnehmen, alte App entfernen
@@ -73,7 +73,7 @@ function Build-App {
              '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:Microsoft.CSharp.dll',
              '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll',
              '/r:UIAutomationClient.dll', '/r:UIAutomationTypes.dll', '/r:WindowsBase.dll',
-             "$Dir\App.cs", "$Dir\Acts.cs", "$Dir\Rules.cs")
+             "$Dir\App.cs", "$Dir\Acts.cs", "$Dir\Rules.cs", "$Dir\Zeiten.cs")
     $out = & "$fw\csc.exe" $opt
     if ($LASTEXITCODE -ne 0) { throw (@($out | Where-Object { $_ -match 'error' }) | Select-Object -First 1) }
     Stop-App
@@ -118,6 +118,8 @@ if ($Uninstall) {
     Remove-Item -Path $Key -Recurse -ErrorAction SilentlyContinue
     Remove-Retry $Data -Recurse
     Remove-Retry $Dir -Recurse
+    # gemeinsame Zeiten mit Etsik: nur weg, wenn Etsik nicht installiert ist
+    if (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\Etsik\etsik.exe'))) { Remove-Retry (Join-Path $env:LOCALAPPDATA 'loaleo\zeiten.ini') }
     exit 0
 }
 
