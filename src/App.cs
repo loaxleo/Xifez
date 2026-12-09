@@ -27,7 +27,7 @@ namespace XifezApp
 {
     static class App
     {
-        public const string Version = "1.6.0";
+        public const string Version = "1.6.1";
         public const string Name = "Xifez";
         public const string Repo = "loaxleo/Xifez";
         public static readonly string Exe = Application.ExecutablePath;
@@ -1678,7 +1678,7 @@ namespace XifezApp
                     // oben rechts: Kalender verbinden oder der verbundene Kalender
                     string k = Linked ? Zeiten.CalendarName : "Kalender";
                     int kw = TextRenderer.MeasureText(g, k, Theme.Small, Size.Empty, Base).Width + S(6);
-                    var kr = new Rectangle(w - m - kw, top, kw, head);
+                    var kr = new Rectangle(w - m - S(24) - kw, top, kw, head);   // links vom ×
                     TextRenderer.DrawText(g, k, Theme.SmallBold, kr, Add("kal", kr, delegate { Go("Kalender"); }) ? p.Text : p.Muted, Rgt);
                 }
                 switch (page)
@@ -1866,21 +1866,22 @@ namespace XifezApp
                 Link(g, "Trennen", new Rectangle(w / 2, bottom, w / 2 - m, S(40)), delegate { Zeiten.Disconnect(); Invalidate(); }, false);
                 return;
             }
-            TextRenderer.DrawText(g, "Abo-Link des Kalenders kopieren, dann hier einfügen. Gilt auch für Etsik, ohne Konto.",
-                Theme.Normal, new Rectangle(m, S(66), w - 2 * m, S(48)), p.Text, wrap);
-            string[] how =
+            // Texte untereinander, jede Hoehe gemessen, damit nichts uebereinander liegt oder abgeschnitten wird
+            string[] lines =
             {
+                "Abo-Link des Kalenders kopieren, dann hier einfügen. Ohne Konto, gilt auch für Etsik.",
                 "Google: Einstellungen › Kalender › Privatadresse im iCal-Format",
                 "Apple: iCloud-Kalender teilen › Öffentlicher Kalender › Link kopieren",
                 "Outlook: Einstellungen › Kalender › Freigegebene Kalender › Kalender veröffentlichen › ICS",
+                "Am besten ein eigener Kalender nur für Stundenplan oder Arbeit.",
             };
-            int y = S(122);
-            foreach (string h in how)
+            int y = S(64), tw = w - 2 * m;
+            for (int i = 0; i < lines.Length; i++)
             {
-                TextRenderer.DrawText(g, h, Theme.Small, new Rectangle(m, y, w - 2 * m, S(36)), p.Muted, wrap);
-                y += S(40);
+                int h = TextRenderer.MeasureText(g, lines[i], Theme.Small, new Size(tw, 1000), wrap).Height;
+                TextRenderer.DrawText(g, lines[i], Theme.Small, new Rectangle(m, y, tw, h + S(2)), i == 0 ? p.Text : p.Muted, wrap);
+                y += h + S(i == 0 ? 12 : 8);
             }
-            TextRenderer.DrawText(g, "Am besten ein eigener Kalender nur für Stundenplan oder Arbeit.", Theme.Small, new Rectangle(m, y, w - 2 * m, S(36)), p.Muted, wrap);
             // selten gebraucht: Woche aus einer Tabelle, darum nur klein
             var tr = new Rectangle(m, bottom - S(26), w - 2 * m, S(22));
             TextRenderer.DrawText(g, "oder Tabelle laden (Excel, CSV)", Theme.Small, tr, Add("tabelle", tr, OpenTable) ? p.Text : p.Off, Mid);
