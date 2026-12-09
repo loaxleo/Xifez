@@ -27,7 +27,7 @@ namespace XifezApp
 {
     static class App
     {
-        public const string Version = "1.7.0";
+        public const string Version = "1.8.0";
         public const string Name = "Xifez";
         public const string Repo = "loaxleo/Xifez";
         public static readonly string Exe = Application.ExecutablePath;
@@ -313,6 +313,9 @@ namespace XifezApp
             if (app != null || !browser) return app;
             if (h != window) { window = h; address = null; lastHost = null; lastTitle = null; nextSearch = DateTime.MinValue; }
             string title = Native.Title(h), host = null;
+            // mit Browser-Erweiterung: der Browser sagt selbst, welcher Tab offen ist
+            string ext = Bridge.Url(process);
+            if (ext != null) { lastUrl = ext; lastTitle = title; lastHost = Sites.Host(ext); return new Page { Window = h, Host = lastHost, Title = title, Url = ext }; }
             bool typing = false, read = false;
             try
             {
@@ -360,9 +363,13 @@ namespace XifezApp
 
         // Schliesst genau diesen Tab. Nur, wenn er noch aktiv ist und das Fenster vorne liegt.
         // "same" prueft die Adresse, nicht den Titel: "(1) Instagram" aendert sich staendig.
-        public static void Close(IntPtr h, AutomationElement tab, Func<bool> same)
+        public static void Close(IntPtr h, AutomationElement tab, Func<bool> same, string host)
         {
             if (Native.Front() != h || !same()) return;
+            if (Bridge.Close(host))
+            {
+                for (int i = 0; i < 10; i++) { Thread.Sleep(80); if (!same()) return; }
+            }
             if (tab != null)
             {
                 try
@@ -670,6 +677,31 @@ namespace XifezApp
             Refresh();
         }
 
+        // Etsik-Fokus an oder aus (Schalter in Etsik): wach bis zum Ausschalten, danach wieder nach Plan
+        public static void External(bool on)
+        {
+            lock (stateLock)
+            {
+                DateTime now = DateTime.Now;
+                sleepUntil = DateTime.MinValue;
+                wakeUntil = on ? now.Date.AddHours(now.Hour < 4 ? 4 : 28) : DateTime.MinValue;
+            }
+            Refresh();
+        }
+
+        // Schalter "Etsik-Fokus mitschalten": wach = Etsik stumm, sonst nicht
+        static bool? sentEtsik;
+        static void TellEtsik()
+        {
+            bool want = Awake && Flag("etsik");
+            if (sentEtsik == null && !want) { sentEtsik = false; return; }   // nichts ausschalten, was wir nicht eingeschaltet haben
+            if (sentEtsik == want) return;
+            sentEtsik = want;
+            if (!File.Exists(Zeiten.EtsikExe)) return;
+            try { Process.Start(new ProcessStartInfo(Zeiten.EtsikExe, "--fokus " + (want ? "on" : "off")) { UseShellExecute = false, CreateNoWindow = true }); }
+            catch (Exception ex) { App.Log("etsik", ex); }
+        }
+
         public static void TogglePomodoro()
         {
             lock (stateLock)
@@ -720,6 +752,7 @@ namespace XifezApp
                 Awake = on;
             }
             if (say != null && Say != null) Say(say);
+            TellEtsik();
         }
 
         static Sites sites = new Sites();
@@ -887,6 +920,7 @@ namespace XifezApp
                 {
                     List<string> l = Sites.SetAllowed(File.ReadAllLines(SitesFile, Encoding.UTF8), host, k == Kind.Allowed);
                     l = Sites.SetSocial(l, host, k == Kind.Social);
+                    l = Sites.SetExempt(l, host, false);
                     File.WriteAllLines(SitesFile, l.ToArray(), new UTF8Encoding(false));
                 }
                 catch (Exception ex) { App.Log("seite", ex); }
@@ -907,6 +941,27 @@ namespace XifezApp
         }
 
         public static void Keep(string host) { Remember(host); }
+
+        // "−": zaehlt nie mehr (falsch erkannt, falsche Gruppe), verschwindet aus der Liste
+        public static void Exempt(string host, bool on)
+        {
+            LoadSites();
+            lock (fileLock)
+            {
+                try
+                {
+                    List<string> l = Sites.SetExempt(File.ReadAllLines(SitesFile, Encoding.UTF8), host, on);
+                    if (on) l = Sites.SetSocial(l, host, false);
+                    File.WriteAllLines(SitesFile, l.ToArray(), new UTF8Encoding(false));
+                }
+                catch (Exception ex) { App.Log("ausnehmen", ex); }
+            }
+            List<string> r = Recent();
+            r.Remove(host);
+            if (!on) r.Insert(0, host);
+            if (r.Count > 4) r.RemoveRange(4, r.Count - 4);
+            Settings.Set("zuletzt", string.Join(";", r.ToArray()));
+        }
 
         static void Remember(string host)
         {
@@ -1056,7 +1111,7 @@ namespace XifezApp
                         p.Tab = tab;
                         Func<bool> same = delegate { Page q = browser.Current(); return q != null && q.Window == p.Window && q.Host == p.Host && q.App == p.App; };
                         if (!Awake) return;
-                        if (!p.App) Browser.Close(p.Window, tab, same);
+                        if (!p.App) Browser.Close(p.Window, tab, same, p.Host);
                         else if (same()) Native.PostMessage(p.Window, 0x10, IntPtr.Zero, IntPtr.Zero);   // WM_CLOSE, nie abschiessen
                     });
             }
@@ -1284,8 +1339,31 @@ namespace XifezApp
         public static Palette P { get { return Guard.Awake ? Awake[cross] : Calm[calm]; } }
         public static Color CrossColor { get { return Cross[cross]; } }
 
-        public static void NextColor() { cross = (cross + 1) % Cross.Length; Settings.Set("kreuz", Awake[cross].Key); }
-        public static void ToggleCalm() { calm = 1 - calm; Settings.Set("ruhe", Calm[calm].Key); }
+        public static void NextColor() { cross = (cross + 1) % Cross.Length; Settings.Set("kreuz", Awake[cross].Key); Share("farbe:" + Awake[cross].Key); }
+        public static void ToggleCalm() { calm = 1 - calm; Settings.Set("ruhe", Calm[calm].Key); Share("ruhe:" + Calm[calm].Key); }
+
+        // gleicher Look in Etsik (Zeiten.cs): Farbe und Weiss/Graphit
+        static void Share(string look)
+        {
+            long t;
+            Zeiten.SetLook(look, out t);
+            Settings.Set("lookstand", t.ToString());
+        }
+
+        // Look aus Etsik uebernehmen, wenn er neuer ist; true = geaendert
+        public static bool TakeShared()
+        {
+            long mine, t;
+            long.TryParse(Settings.Get("lookstand", "0"), out mine);
+            string look = Zeiten.NewLook(mine, out t);
+            if (look == null) return false;
+            Settings.Set("lookstand", t.ToString());
+            string[] p = look.Split(':');
+            if (p.Length != 2) return false;
+            if (p[0] == "farbe") { for (int i = 0; i < Awake.Length; i++) if (Awake[i].Key == p[1]) { cross = i; Settings.Set("kreuz", p[1]); return true; } }
+            else if (p[0] == "ruhe" && (p[1] == "weiss" || p[1] == "graphit")) { calm = p[1] == "graphit" ? 1 : 0; Settings.Set("ruhe", p[1]); return true; }
+            return false;
+        }
 
         // faerbt das rote Kreuz um; Schwarz, Weiss und Grau bleiben, wie sie sind
         public static void Tint(Graphics g, Image img, Rectangle to, Rectangle from)
@@ -1538,6 +1616,7 @@ namespace XifezApp
 
         public void Open()
         {
+            if (!Visible) Settings.Set("geoeffnet", (Settings.Int("geoeffnet", 0) + 1).ToString());
             page = "";
             Show();
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
@@ -1559,9 +1638,16 @@ namespace XifezApp
             try { int v = 2; round = Native.DwmSetWindowAttribute(Handle, 33, ref v, 4) == 0; } catch (Exception) { }
         }
 
+        DateTime nextLook = DateTime.MinValue;
+
         void Tick()
         {
             if (DateTime.Now > nextUpdate) { nextUpdate = DateTime.Now.AddHours(3); Check(false); }
+            if (DateTime.Now > nextLook)
+            {
+                nextLook = DateTime.Now.AddSeconds(2);
+                if (Theme.TakeShared()) { LoadFaces(); TrayIcon(); Invalidate(); }
+            }
             if (!Visible) return;
             if (DateTime.Now > versionReset) { version = "v" + App.Version; versionReset = DateTime.MaxValue; Invalidate(); }
             if (down != null && DateTime.Now > held)
@@ -1604,7 +1690,7 @@ namespace XifezApp
             foreach (bool awake in new[] { false, true })
             {
                 Guard.Awake = awake; Guard.State = awake ? "Wacht" : "Schläft"; Guard.Hint = awake ? "eduroam" : "Nicht im Lern-WLAN";
-                foreach (string n in new[] { "", "Zeiten", "Kalender", "Mehr", "Wo", "Wie streng", "Animationen", "Seiten" })
+                foreach (string n in new[] { "", "Zeiten", "Kalender", "Mehr", "Wo", "Wie streng", "Animationen", "Seiten", "Ausgenommen", "Offene Fenster", "Browser" })
                 {
                     page = n;
                     using (var b = new Bitmap(Width, Height))
@@ -1786,6 +1872,8 @@ namespace XifezApp
                     case "Zeiten": Times(g, m, w); break;
                     case "Kalender": CalendarPage(g, m, w); break;
                     case "Offene Fenster": OpenPage(g, m, w); break;
+                    case "Ausgenommen": ExemptPage(g, m, w); break;
+                    case "Browser": BrowserPage(g, m, w); break;
                     case "Mehr": More(g, m, w); break;
                     case "Wo": Where(g, m, w); break;
                     case "Wie streng": Strict(g, m, w); break;
@@ -1851,7 +1939,8 @@ namespace XifezApp
             switch (page)
             {
                 case "Wo": case "Wie streng": case "Animationen": case "Seiten": Go("Mehr"); break;
-                case "Offene Fenster": Go("Seiten"); break;
+                case "Offene Fenster": case "Ausgenommen": Go("Seiten"); break;
+                case "Browser": Go("Mehr"); break;
                 case "Kalender": Go("Zeiten"); break;
                 default: Go(""); break;
             }
@@ -2061,6 +2150,49 @@ namespace XifezApp
             Open(g, "Wie streng", m, w, y + gap, "Social Media " + (Guard.SocialIndex == 0 ? "" : "nach ") + Limit(Guard.Social[Guard.SocialIndex]));
             Open(g, "Animationen", m, w, y + 2 * gap, n + " von " + Acts.Names.Length);
             Open(g, "Seiten", m, w, y + 3 * gap, "");
+            Open(g, "Browser", m, w, y + 4 * gap, Bridge.Connected ? "verbunden" : "");
+            if (File.Exists(Zeiten.EtsikExe))
+                Toggle(g, "Etsik-Fokus mitschalten", m, w, y + 5 * gap, Guard.Flag("etsik"), delegate { Guard.Flip("etsik"); Guard.Refresh(); });
+            else if (Settings.Int("geoeffnet", 0) <= 5)
+            {
+                // die ersten paar Male: leise Hinweis auf die andere App
+                var r = new Rectangle(m, ClientSize.Height - S(44), w - 2 * m, S(30));
+                TextRenderer.DrawText(g, "Auch von loaleo: Etsik, für einen ruhigen Laptop ›", Theme.Small, r,
+                    Add("etsik", r, delegate { Web("https://github.com/loaxleo/Etsik#readme"); }) ? Theme.P.Text : Theme.P.Muted, Mid);
+            }
+        }
+
+        static void Web(string url)
+        {
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception ex) { App.Log("web", ex); }
+        }
+
+        // Browser-Erweiterung: freiwillig, erkennt Tabs sicherer (auch eingeklappt, Vollbild)
+        void BrowserPage(Graphics g, int m, int w)
+        {
+            Palette p = Theme.P;
+            const TextFormatFlags wrap = TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+            string[] lines = Bridge.Connected
+                ? new[] { "Erweiterung verbunden. Xifez sieht Tabs jetzt direkt im Browser, auch eingeklappt und im Vollbild." }
+                : new[]
+                {
+                    "Freiwillig: Mit der Erweiterung erkennt Xifez Tabs sicherer, auch eingeklappt und im Vollbild. Nichts verlässt den PC.",
+                    "1  In die Adresszeile brave://extensions eintippen (Chrome: chrome://extensions, Edge: edge://extensions)",
+                    "2  Oben rechts den Entwicklermodus einschalten",
+                    "3  «Entpackte Erweiterung laden» und den Ordner wählen, der mit dem Knopf unten aufgeht",
+                };
+            int y = S(64), tw = w - 2 * m;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                int h = TextRenderer.MeasureText(g, lines[i], Theme.Small, new Size(tw, 1000), wrap).Height;
+                TextRenderer.DrawText(g, lines[i], Theme.Small, new Rectangle(m, y, tw, h + S(2)), i == 0 ? p.Text : p.Muted, wrap);
+                y += h + S(i == 0 ? 12 : 8);
+            }
+            if (!Bridge.Connected)
+                Link(g, "Ordner öffnen", new Rectangle(m, ClientSize.Height - S(50), w - 2 * m, S(40)), delegate
+                {
+                    try { Process.Start("explorer.exe", "\"" + App.InDir("erweiterung") + "\""); } catch (Exception ex) { App.Log("ordner", ex); }
+                }, true);
         }
 
         void Where(Graphics g, int m, int w)
@@ -2128,7 +2260,30 @@ namespace XifezApp
             foreach (string host in recent) { SiteRow(g, host, m, w, y); y += S(44); }
             int bottom = ClientSize.Height - S(50);
             Link(g, "Offene Fenster", new Rectangle(m, bottom, w / 2 - m, S(40)), FindOpen, true);
-            Link(g, "Alle Seiten", new Rectangle(w / 2, bottom, w / 2 - m, S(40)), delegate
+            Link(g, "Ausgenommen", new Rectangle(w / 2, bottom, w / 2 - m, S(40)), delegate { Go("Ausgenommen"); }, false);
+        }
+
+        // Seiten, die nie zaehlen; Klick holt eine zurueck in die Liste
+        void ExemptPage(Graphics g, int m, int w)
+        {
+            Palette p = Theme.P;
+            List<string> list = Guard.LoadSites().Exempt;
+            int y = S(76);
+            if (list.Count == 0)
+                TextRenderer.DrawText(g, "Nichts ausgenommen. Mit «−» bei einer Seite zählt sie nie mehr.", Theme.Small,
+                    new Rectangle(m, S(60), w - 2 * m, S(48)), p.Muted, TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            foreach (string host in list)
+            {
+                if (y > ClientSize.Height - S(80)) break;
+                string site = host, id = "a" + site;
+                var r = new Rectangle(m - S(10), y - S(20), w - 2 * m + S(20), S(40));
+                if (Add(id, r, delegate { Guard.Exempt(site, false); }))
+                    using (GraphicsPath q = Theme.Round(r, S(12))) using (var b = new SolidBrush(down == id ? p.FaceOn : p.Face)) g.FillPath(b, q);
+                Label(g, site, m, y, w - 2 * m - S(90), false);
+                TextRenderer.DrawText(g, "zurückholen", Theme.Small, new Rectangle(w - m - S(90), y - S(20), S(90), S(40)), p.Muted, Rgt);
+                y += S(44);
+            }
+            Link(g, "Alle Seiten", new Rectangle(m, ClientSize.Height - S(50), w - 2 * m, S(40)), delegate
             {
                 try { Process.Start("notepad.exe", "\"" + Guard.SitesFile + "\""); } catch (Exception ex) { App.Log("liste", ex); }
             }, false);
@@ -2152,7 +2307,10 @@ namespace XifezApp
                 using (GraphicsPath q = Theme.Round(r, S(12))) using (var b = new SolidBrush(down == id ? p.FaceOn : p.Face)) g.FillPath(b, q);
             int icon = w - m - S(24), tw = TextRenderer.MeasureText(g, what, Theme.Small, Size.Empty, Base).Width + S(2);
             TextRenderer.DrawText(g, what, Theme.Small, new Rectangle(icon - S(8) - tw, y - S(20), tw, S(40)), open ? p.Muted : p.Text, Rgt);
-            Label(g, site, m, y, icon - S(16) - tw - m, false);
+            // "−": zaehlt nie mehr (falsch erkannt, falsche Gruppe)
+            var minus = new Rectangle(m - S(10), y - S(20), S(30), S(40));
+            TextRenderer.DrawText(g, "−", Theme.Title, minus, Add("x" + site, minus, delegate { Guard.Exempt(site, true); if (this.open != null) this.open.Remove(site); }) ? p.Text : p.Muted, Mid);
+            Label(g, site, m + S(18), y, icon - S(34) - tw - m, false);
             if (!open && mini != null) g.DrawImageUnscaled(mini, icon, y - S(12));
             else if (open)
                 using (var pen = new Pen(p.Muted, 2f * Theme.Scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
@@ -2308,12 +2466,21 @@ namespace XifezApp
         [STAThread]
         static int Main(string[] args)
         {
-            bool still = args.Length > 0 && args[0] == "--still";
+            bool still = args.Length > 0 && (args[0] == "--still" || args[0] == "--wach" || args[0] == "--frei");
             bool created;
             using (var mutex = new Mutex(true, "Local\\loaleoXifez", out created))
             using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\loaleoXifez.show"))
+            using (var wake = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\loaleoXifez.wach"))
+            using (var free = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\loaleoXifez.frei"))
             {
-                if (!created) { if (!still) signal.Set(); return 0; }
+                if (!created)
+                {
+                    // Etsik-Fokus (Schalter in Etsik): die laufende App wecken oder zurueck nach Plan
+                    if (args.Length > 0 && args[0] == "--wach") wake.Set();
+                    else if (args.Length > 0 && args[0] == "--frei") free.Set();
+                    else if (!still) signal.Set();
+                    return 0;
+                }
                 bool dpi = false;
                 try { dpi = Native.SetProcessDpiAwarenessContext((IntPtr)(-4)); } catch (Exception) { }
                 if (!dpi) try { Native.SetProcessDPIAware(); } catch (Exception) { }
@@ -2329,7 +2496,13 @@ namespace XifezApp
                 }
                 MoveSettings();
                 if (args.Length > 1 && args[0] == "--bilder") { using (var f = new MainForm(false)) f.Pictures(args[1]); return 0; }
-                if (args.Length > 0 && args[0] == "--wach") Guard.Click();
+                if (args.Length > 0 && args[0] == "--wach") Guard.External(true);
+                foreach (var ev in new[] { new KeyValuePair<EventWaitHandle, bool>(wake, true), new KeyValuePair<EventWaitHandle, bool>(free, false) })
+                {
+                    var e = ev;
+                    new Thread(delegate() { while (true) { e.Key.WaitOne(); try { Guard.External(e.Value); } catch (Exception ex) { App.Log("etsik", ex); } } }) { IsBackground = true }.Start();
+                }
+                Bridge.Start();
                 var form = new MainForm(still);
                 var listener = new Thread(delegate()
                 {

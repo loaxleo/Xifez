@@ -41,6 +41,25 @@ jobs:
           & "$env:LOCALAPPDATA\Programs\Xifez\Setup.ps1" -Uninstall -Quiet
           if (Test-Path "$env:LOCALAPPDATA\Programs\Xifez") { throw 'Nicht sauber deinstalliert' }
           if (Test-Path "$env:LOCALAPPDATA\loaleo\zeiten.ini") { throw 'Zeiten nicht geloescht' }
+      - name: Installieren fuer die Bilder
+        continue-on-error: true
+        run: |
+          Expand-Archive Xifez.zip "$env:RUNNER_TEMP\s" -Force
+          & "$env:RUNNER_TEMP\s\src\Setup.ps1" -Quiet
+        # Setup endet mit exit, darum weiter im naechsten Schritt
+      - name: Bilder aller Seiten
+        continue-on-error: true
+        run: |
+          Get-Process Xifez -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+          Start-Process "$env:LOCALAPPDATA\Programs\Xifez\Xifez.exe" "--bilder `"$PWD\seiten`"" -Wait
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\Xifez\erweiterung\manifest.json")) { throw 'Erweiterung fehlt' }
+          Get-ChildItem seiten | Select-Object -ExpandProperty Name
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seiten
+          path: seiten
+          if-no-files-found: ignore
       - name: Bilder vom Fenster und Probelauf mit Edge
         if: github.ref == 'refs/heads/test'
         continue-on-error: true

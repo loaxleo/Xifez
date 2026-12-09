@@ -14,6 +14,7 @@ namespace XifezApp
     {
         public readonly Dictionary<string, string> Apps = new Dictionary<string, string>();   // App -> Seite
         public readonly List<string> Wifi = new List<string>(), Allowed = new List<string>(), Social = new List<string>();
+        public readonly List<string> Exempt = new List<string>();      // [Ausgenommen]: zaehlt nie, egal was sonst passt
 
         public static Sites Parse(IEnumerable<string> lines)
         {
@@ -27,7 +28,7 @@ namespace XifezApp
                 if (l[0] == '[')
                 {
                     apps = l.StartsWith("[apps");
-                    cur = l.StartsWith("[wlan") ? s.Wifi : l.StartsWith("[erlaubt") ? s.Allowed : l.StartsWith("[social") ? s.Social : null;
+                    cur = l.StartsWith("[wlan") ? s.Wifi : l.StartsWith("[erlaubt") ? s.Allowed : l.StartsWith("[social") ? s.Social : l.StartsWith("[ausgenommen") ? s.Exempt : null;
                     continue;
                 }
                 if (apps)
@@ -85,7 +86,7 @@ namespace XifezApp
         public Kind Of(string host)
         {
             if (host == null) return Kind.None;
-            if (In(Allowed, host)) return Kind.Allowed;
+            if (In(Exempt, host) || In(Allowed, host)) return Kind.Allowed;
             return In(Social, host) ? Kind.Social : Kind.Other;
         }
 
@@ -169,6 +170,11 @@ namespace XifezApp
         public static List<string> SetSocial(IEnumerable<string> lines, string host, bool on)
         {
             return SetIn(lines, "[social", "[Social Media]", host, on, true);
+        }
+
+        public static List<string> SetExempt(IEnumerable<string> lines, string host, bool on)
+        {
+            return SetIn(lines, "[ausgenommen", "[Ausgenommen]", host, on, false);
         }
 
         static List<string> SetIn(IEnumerable<string> lines, string section, string header, string host, bool on, bool parents)

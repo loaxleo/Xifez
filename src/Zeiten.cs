@@ -108,6 +108,30 @@ namespace LoaleoZeiten
             });
         }
 
+        // --- die andere App -----------------------------------------------------------------
+        static string Programs { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs"); } }
+        public static string EtsikExe { get { return Path.Combine(Programs, @"Etsik\etsik.exe"); } }
+        public static string XifezExe { get { return Path.Combine(Programs, @"Xifez\Xifez.exe"); } }
+
+        // --- gemeinsamer Look ----------------------------------------------------------------
+        // "farbe:blau" (rot, orange, gelb, gruen, blau, violett, pink) oder "ruhe:weiss" / "ruhe:graphit".
+        // Jede App merkt sich, welchen Stand sie zuletzt uebernommen hat; neuer Stand = uebernehmen.
+        public static void SetLook(string look, out long stamp)
+        {
+            long t = DateTime.UtcNow.Ticks;
+            stamp = t;
+            try { Change(delegate(Dictionary<string, string> d) { d["look"] = look; d["lookstand"] = t.ToString(CultureInfo.InvariantCulture); }); }
+            catch (Exception) { }
+        }
+
+        // neuer Look seit "mine", sonst null
+        public static string NewLook(long mine, out long stamp)
+        {
+            long t;
+            stamp = long.TryParse(Get("lookstand") ?? "", NumberStyles.Integer, CultureInfo.InvariantCulture, out t) ? t : 0;
+            return stamp > mine ? Get("look") : null;
+        }
+
         public static bool HasWeek { get { for (int i = 0; i < 7; i++) if (Get("woche" + i) != null) return true; return false; } }
 
         // Montag = 0; null, wenn noch nie eingetragen

@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Xifez",
+  "version": "1.0",
+  "description": "Verbindet den Browser mit Xifez auf diesem PC: zeigt den aktiven Tab und schliesst ihn auf Zuruf. Nichts verlässt den PC.",
+  "permissions": ["tabs", "alarms"],
+  "background": { "service_worker": "background.js" },
+  "icons": { "128": "icon.png" }
+}

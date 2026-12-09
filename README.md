@@ -11,7 +11,9 @@
 - **Wie streng:** Social Media und Spieleseiten sofort, andere Seiten nach 3 Minuten, beides einstellbar
 - **Animationen:** sieben Farben, drei Grössen, acht Aktionen, zufällig oder immer fieser
 - **Auch Apps:** schliesst Instagram, Netflix, Snapchat, Discord und Co. als Desktop-App; andere Programme bleiben unberührt
-- **Seiten:** eintippen oder aus den offenen Fenstern wählen; ein Klick wechselt zwischen «geht sofort zu», «geht nach x Min zu» und «bleibt offen»
+- **Seiten:** eintippen oder aus den offenen Fenstern wählen; ein Klick wechselt zwischen «geht sofort zu», «geht nach x Min zu» und «bleibt offen»; mit «−» zählt eine Seite nie mehr (falsch erkannt, falsche Gruppe), unter «Ausgenommen» lässt sie sich zurückholen
+- **Browser-Erweiterung (freiwillig):** erkennt Tabs direkt im Browser, auch eingeklappt und im Vollbild; Anleitung unter «Mehr → Browser». Spricht nur mit Xifez auf dem eigenen PC
+- **Mit Etsik:** gleiche Farbe in beiden Apps; auf Wunsch schaltet «wach» den Fokusmodus von Etsik mit (Schalter unter «Mehr»)
 - **Falsch geschlossen?** Klick auf «Doch wichtig»: Die Seite geht wieder auf und bleibt erlaubt
 - Brave, Chrome, Edge, Firefox, Vivaldi, Opera; waagrechte und senkrechte Tabs, auch eingeklappt
 - Alles bleibt auf dem PC. Ins Internet gehen nur die Suche nach Updates und, falls verbunden, der Kalender

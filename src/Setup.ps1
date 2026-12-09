@@ -14,7 +14,7 @@ $Exe       = Join-Path $Dir 'Xifez.exe'
 $Key       = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\loaleoXifez'
 $RunKey    = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $Links     = @('Programs', 'Desktop') | ForEach-Object { Join-Path ([Environment]::GetFolderPath($_)) "$Name.lnk" }
-$SrcFiles  = 'App.cs', 'Acts.cs', 'Rules.cs', 'Zeiten.cs', 'Setup.ps1', 'xifez.png', 'gesicht.png', 'xifez.ico', 'seiten.txt'
+$SrcFiles  = 'App.cs', 'Acts.cs', 'Rules.cs', 'Zeiten.cs', 'Bridge.cs', 'erweiterung/manifest.json', 'erweiterung/background.js', 'erweiterung/icon.png', 'Setup.ps1', 'xifez.png', 'gesicht.png', 'xifez.ico', 'seiten.txt'
 $ZipFiles  = @('Install.cmd', 'README.md') + ($SrcFiles | ForEach-Object { "src/$_" })
 
 # Vor 1.2 hiess die App "Kreuz": Einstellungen mitnehmen, alte App entfernen
@@ -73,7 +73,7 @@ function Build-App {
              '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:Microsoft.CSharp.dll',
              '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll',
              '/r:UIAutomationClient.dll', '/r:UIAutomationTypes.dll', '/r:WindowsBase.dll',
-             "$Dir\App.cs", "$Dir\Acts.cs", "$Dir\Rules.cs", "$Dir\Zeiten.cs")
+             "$Dir\App.cs", "$Dir\Acts.cs", "$Dir\Rules.cs", "$Dir\Zeiten.cs", "$Dir\Bridge.cs")
     $out = & "$fw\csc.exe" $opt
     if ($LASTEXITCODE -ne 0) { throw (@($out | Where-Object { $_ -match 'error' }) | Select-Object -First 1) }
     Stop-App
@@ -124,9 +124,9 @@ if ($Uninstall) {
 }
 
 try {
-    New-Item -ItemType Directory -Path $Dir -Force | Out-Null
+    New-Item -ItemType Directory -Path $Dir, (Join-Path $Dir 'erweiterung') -Force | Out-Null
     foreach ($f in $SrcFiles) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination (Join-Path $Dir $f) -Force }
-    Get-ChildItem -LiteralPath $Dir -File | Unblock-File
+    Get-ChildItem -LiteralPath $Dir -File -Recurse | Unblock-File
     Build-App
     Move-OldApp
 
