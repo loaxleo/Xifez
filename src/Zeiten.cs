@@ -196,12 +196,17 @@ namespace LoaleoZeiten
             return "Kalender";
         }
 
+        // letzte Ursache, wenn etwas nicht ging (fuer das Protokoll der App)
+        public static string LastError;
+
         static string Download(string url)
         {
-            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;   // TLS 1.2
+            try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)(3072 | 12288); }   // TLS 1.2 und 1.3
+            catch (NotSupportedException) { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; }
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.Timeout = req.ReadWriteTimeout = 20000;
-            req.UserAgent = "loaleo-Zeiten";
+            req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) loaleo-Zeiten";
+            req.Accept = "text/calendar, text/plain, */*";
             req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
             using (var res = (HttpWebResponse)req.GetResponse())
             using (var s = res.GetResponseStream())
@@ -218,16 +223,30 @@ namespace LoaleoZeiten
             }
         }
 
-        // Link pruefen und speichern. Rueckgabe: null = ok, sonst ein kurzer Grund
+        // Link pruefen und speichern. Rueckgabe: null = ok, sonst ein Grund:
+        // nolink, notfound (404), denied (401/403), offline, unreachable, notcal, unreadable
         public static string Connect(string text)
         {
             string url = CleanLink(text);
-            if (url == null) return "Kein Link kopiert";
+            if (url == null) return "nolink";
             string ics;
             try { ics = Download(url); }
-            catch (Exception) { return "Link geht nicht auf"; }
-            if (ics.IndexOf("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase) < 0) return "Das ist kein Kalender-Link";
-            Store(url, ics);
+            catch (WebException ex)
+            {
+                var res = ex.Response as HttpWebResponse;
+                LastError = url.Split('?')[0].Substring(0, Math.Min(60, url.Length)) + " " + ex.Status + " " + (res != null ? ((int)res.StatusCode).ToString() : "") + " " + ex.Message;
+                if (res == null) return ex.Status == WebExceptionStatus.NameResolutionFailure || ex.Status == WebExceptionStatus.ConnectFailure || ex.Status == WebExceptionStatus.Timeout ? "offline" : "unreachable";
+                int c = (int)res.StatusCode;
+                return c == 404 || c == 410 ? "notfound" : c == 401 || c == 403 ? "denied" : "unreachable";
+            }
+            catch (Exception ex) { LastError = ex.GetType().Name + " " + ex.Message; return "unreachable"; }
+            if (ics.IndexOf("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                LastError = "kein VCALENDAR: " + ics.Substring(0, Math.Min(80, ics.Length)).Replace("\n", " ");
+                return "notcal";
+            }
+            try { Store(url, ics); }
+            catch (Exception ex) { LastError = ex.GetType().Name + " " + ex.Message; return "unreadable"; }
             return null;
         }
 
@@ -691,7 +710,16 @@ namespace LoaleoZeiten
                 }
             foreach (Ev e in all)
             {
-                if (e.Status == "CANCELLED") continue;
+                try { Add(e, moved, from, to, result); }
+                catch (Exception) { }                                   // ein seltsamer Termin bricht nicht alles ab
+            }
+            return result;
+        }
+
+        static void Add(Ev e, Dictionary<string, List<DateTime>> moved, DateTime from, DateTime to, List<KeyValuePair<DateTime, DateTime>> result)
+        {
+            {
+                if (e.Status == "CANCELLED") return;
                 TimeSpan len = e.End - e.Start;
                 List<DateTime> skip;
                 if (e.Recurrence != null || e.Uid == null || !moved.TryGetValue(e.Uid, out skip)) skip = null;
@@ -705,7 +733,6 @@ namespace LoaleoZeiten
                     result.Add(new KeyValuePair<DateTime, DateTime>(s, en));
                 }
             }
-            return result;
         }
 
         static bool Near(List<DateTime> list, DateTime t)

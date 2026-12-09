@@ -27,7 +27,7 @@ namespace XifezApp
 {
     static class App
     {
-        public const string Version = "1.6.1";
+        public const string Version = "1.6.2";
         public const string Name = "Xifez";
         public const string Repo = "loaxleo/Xifez";
         public static readonly string Exe = Application.ExecutablePath;
@@ -1673,7 +1673,13 @@ namespace XifezApp
                 var r = new Rectangle(m - S(2), top, S(160), head);
                 bool h = Add("back", r, GoBack);
                 TextRenderer.DrawText(g, "‹  " + page.ToUpperInvariant(), Theme.SmallBold, r, h ? p.Text : p.Muted, Lft);
-                if (page == "Zeiten")
+                if (version != "v" + App.Version)
+                {
+                    // kurze Meldung (Verbinde …, Fehler) auch auf den Unterseiten, links vom ×
+                    var vr = new Rectangle(m + S(110), top, w - 2 * m - S(134), head);
+                    TextRenderer.DrawText(g, version, Theme.Small, vr, p.Muted, Rgt | TextFormatFlags.EndEllipsis);
+                }
+                else if (page == "Zeiten")
                 {
                     // oben rechts: Kalender verbinden oder der verbundene Kalender
                     string k = Linked ? Zeiten.CalendarName : "Kalender";
@@ -1896,21 +1902,36 @@ namespace XifezApp
         void Link(string text)
         {
             if (linking) return;
-            if (Zeiten.CleanLink(text) == null) { Say("Zuerst den Link kopieren", 4); return; }
+            if (Zeiten.CleanLink(text) == null) { Say("Zuerst den Link kopieren", 5); return; }
             linking = true;
             Say("Verbinde …", 0);
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string err;
-                try { err = Zeiten.Connect(text); } catch (Exception ex) { App.Log("kalender", ex); err = "Ging nicht"; }
+                try { err = Zeiten.Connect(text); } catch (Exception ex) { Zeiten.LastError = ex.Message; err = "unreadable"; }
+                if (err != null) App.Log("kalender " + err, new Exception(Zeiten.LastError));
                 OnUi(delegate
                 {
                     linking = false;
-                    Say(err ?? Zeiten.CalendarName + " verbunden", 4);
+                    Say(err == null ? Zeiten.CalendarName + " verbunden" : Problem(err), 6);
                     Guard.Refresh();
                     if (err == null && page == "Kalender") Go("Zeiten");
                 });
             });
+        }
+
+        static string Problem(string code)
+        {
+            switch (code)
+            {
+                case "nolink": return "Zuerst den Link kopieren";
+                case "notfound": return "Link nicht gefunden";
+                case "denied": return "Kein Zugriff, geheimen Link nehmen";
+                case "offline": return "Keine Verbindung";
+                case "notcal": return "Kein Kalender-Link";
+                case "unreadable": return "Kalender nicht lesbar";
+                default: return "Link geht nicht auf";
+            }
         }
 
         void OpenTable()
