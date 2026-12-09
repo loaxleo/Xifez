@@ -27,7 +27,7 @@ namespace XifezApp
 {
     static class App
     {
-        public const string Version = "1.8.0";
+        public const string Version = "1.8.1";
         public const string Name = "Xifez";
         public const string Repo = "loaxleo/Xifez";
         public static readonly string Exe = Application.ExecutablePath;
@@ -1338,6 +1338,8 @@ namespace XifezApp
         static int cross, calm;
         public static Palette P { get { return Guard.Awake ? Awake[cross] : Calm[calm]; } }
         public static Color CrossColor { get { return Cross[cross]; } }
+        // Farbpunkt oben: sanfter Ton der Farbe, wie in Etsik
+        public static Color CrossSoft { get { return Awake[cross].Off; } }
 
         public static void NextColor() { cross = (cross + 1) % Cross.Length; Settings.Set("kreuz", Awake[cross].Key); Share("farbe:" + Awake[cross].Key); }
         public static void ToggleCalm() { calm = 1 - calm; Settings.Set("ruhe", Calm[calm].Key); Share("ruhe:" + Calm[calm].Key); }
@@ -1639,6 +1641,7 @@ namespace XifezApp
         }
 
         DateTime nextLook = DateTime.MinValue;
+        bool lastBridge;
 
         void Tick()
         {
@@ -1647,6 +1650,7 @@ namespace XifezApp
             {
                 nextLook = DateTime.Now.AddSeconds(2);
                 if (Theme.TakeShared()) { LoadFaces(); TrayIcon(); Invalidate(); }
+                if (Bridge.Connected != lastBridge) { lastBridge = Bridge.Connected; Invalidate(); }   // "Verbunden" sofort zeigen
             }
             if (!Visible) return;
             if (DateTime.Now > versionReset) { version = "v" + App.Version; versionReset = DateTime.MaxValue; Invalidate(); }
@@ -1825,21 +1829,17 @@ namespace XifezApp
                 int lw = TextRenderer.MeasureText(g, "loaleo", Theme.Bold, Size.Empty, Base).Width;
                 TextRenderer.DrawText(g, "loaleo", Theme.Bold, new Rectangle(m, top, lw + S(4), head), p.Text, Lft);
                 float q = 6.5f * Theme.Scale, my = top + S(15);
-                // Punkt: aktuelle Kreuzfarbe, Klick wechselt
+                // wie in Etsik: links der Halbkreis (Weiss/Graphit), rechts der Farbpunkt in sanftem Ton; beide immer da
                 var r = new Rectangle(m + lw + S(4), top + S(2), S(26), S(26));
                 float mx = r.X + r.Width / 2f;
+                Color c = Add("farbe", r, delegate { Theme.ToggleCalm(); Invalidate(); }) ? p.Text : quiet;
+                using (var b = new SolidBrush(c)) g.FillPie(b, mx - q, my - q, 2 * q, 2 * q, 90, 180);
+                using (var pen = new Pen(c, Math.Max(1f, 1.5f * Theme.Scale))) g.DrawEllipse(pen, mx - q, my - q, 2 * q, 2 * q);
+                r.Offset(S(26), 0);
+                mx += S(26);
                 bool hc = Add("kreuzfarbe", r, delegate { Theme.NextColor(); LoadFaces(); TrayIcon(); Invalidate(); });
-                using (var b = new SolidBrush(Theme.CrossColor)) g.FillEllipse(b, mx - q, my - q, 2 * q, 2 * q);
+                using (var b = new SolidBrush(Theme.CrossSoft)) g.FillEllipse(b, mx - q, my - q, 2 * q, 2 * q);
                 using (var pen = new Pen(hc ? p.Text : quiet, Math.Max(1f, 1.5f * Theme.Scale))) g.DrawEllipse(pen, mx - q, my - q, 2 * q, 2 * q);
-                // Halbkreis: Weiss oder Graphit, solange es nicht wacht
-                if (!Guard.Awake)
-                {
-                    r.Offset(S(26), 0);
-                    mx += S(26);
-                    Color c = Add("farbe", r, delegate { Theme.ToggleCalm(); Invalidate(); }) ? p.Text : quiet;
-                    using (var b = new SolidBrush(c)) g.FillPie(b, mx - q, my - q, 2 * q, 2 * q, 90, 180);
-                    using (var pen = new Pen(c, Math.Max(1f, 1.5f * Theme.Scale))) g.DrawEllipse(pen, mx - q, my - q, 2 * q, 2 * q);
-                }
                 string v = Updater.Available != null && !checking && versionReset == DateTime.MaxValue ? Updater.Available + " installieren" : version;
                 bool news = v.EndsWith("installieren");
                 int vw = TextRenderer.MeasureText(g, v, Theme.Small, Size.Empty, Base).Width + S(6);
@@ -2028,7 +2028,7 @@ namespace XifezApp
                     i = e;
                 }
             }
-            string text = linked ? "Diese Woche aus " + Zeiten.CalendarName + (Zeiten.CalendarName == "Kalender" ? "" : "-Kalender") : "Ziehen = wach, nochmal ziehen = frei";
+            string text = linked ? "Diese Woche aus " + Zeiten.CalendarName + (Zeiten.CalendarName == "Kalender" ? "" : "-Kalender") : "Ziehen = Zeit, nochmal ziehen = frei";
             if (dragFrom.X >= 0)
             {
                 int a = Math.Min(dragFrom.Y, dragTo.Y), b = Math.Max(dragFrom.Y, dragTo.Y);
@@ -2167,32 +2167,53 @@ namespace XifezApp
             try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception ex) { App.Log("web", ex); }
         }
 
-        // Browser-Erweiterung: freiwillig, erkennt Tabs sicherer (auch eingeklappt, Vollbild)
+        // Browser-Erweiterung: freiwillig, erkennt Tabs sicherer (auch eingeklappt, Vollbild).
+        // "Los" kopiert den Ordnerpfad und oeffnet die Erweiterungsseite des Standardbrowsers.
+        static string[] ExtBrowser()
+        {
+            string prog = "";
+            try { prog = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice", "ProgId", "") as string ?? ""; }
+            catch (Exception) { }
+            prog = prog.ToLowerInvariant();
+            if (prog.StartsWith("brave")) return new[] { "Brave", "brave.exe", "brave://extensions" };
+            if (prog.StartsWith("msedge")) return new[] { "Edge", "msedge.exe", "edge://extensions" };
+            if (prog.StartsWith("opera")) return new[] { "Opera", "opera.exe", "opera://extensions" };
+            if (prog.StartsWith("vivaldi")) return new[] { "Vivaldi", "vivaldi.exe", "vivaldi://extensions" };
+            return new[] { "Chrome", "chrome.exe", "chrome://extensions" };
+        }
+
+        void ExtStart()
+        {
+            string[] b = ExtBrowser();
+            try { Clipboard.SetText(App.InDir("erweiterung")); } catch (Exception ex) { App.Log("pfad", ex); }
+            try { Process.Start(new ProcessStartInfo(b[1], b[2]) { UseShellExecute = true }); Say("Pfad kopiert", 6); }
+            catch (Exception ex) { App.Log("browser", ex); Say(b[2] + " eintippen", 8); }
+        }
+
         void BrowserPage(Graphics g, int m, int w)
         {
             Palette p = Theme.P;
             const TextFormatFlags wrap = TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+            string name = ExtBrowser()[0];
             string[] lines = Bridge.Connected
-                ? new[] { "Erweiterung verbunden. Xifez sieht Tabs jetzt direkt im Browser, auch eingeklappt und im Vollbild." }
+                ? new[] { "Verbunden. Xifez sieht Tabs jetzt direkt im Browser, auch eingeklappt und im Vollbild.", "Entfernen: auf der Erweiterungsseite bei «Xifez» auf «Entfernen»." }
                 : new[]
                 {
-                    "Freiwillig: Mit der Erweiterung erkennt Xifez Tabs sicherer, auch eingeklappt und im Vollbild. Nichts verlässt den PC.",
-                    "1  In die Adresszeile brave://extensions eintippen (Chrome: chrome://extensions, Edge: edge://extensions)",
-                    "2  Oben rechts den Entwicklermodus einschalten",
-                    "3  «Entpackte Erweiterung laden» und den Ordner wählen, der mit dem Knopf unten aufgeht",
+                    "Freiwillig, für " + name + " und andere Chromium-Browser (nicht Firefox). Nichts verlässt den PC.",
+                    "1   Unten auf «Los» klicken. " + name + " öffnet die Erweiterungen, der Ordnerpfad ist kopiert.",
+                    "2   Oben rechts den Schalter «Entwicklermodus» einschalten.",
+                    "3   Oben links auf «Entpackte Erweiterung laden» klicken.",
+                    "4   Im Fenster oben in die Adresszeile klicken, Strg+V, Enter, dann «Ordner auswählen».",
+                    "5   Fertig: Hier steht nach ein paar Sekunden «Verbunden».",
                 };
-            int y = S(64), tw = w - 2 * m;
+            int y = S(60), tw = w - 2 * m;
             for (int i = 0; i < lines.Length; i++)
             {
                 int h = TextRenderer.MeasureText(g, lines[i], Theme.Small, new Size(tw, 1000), wrap).Height;
                 TextRenderer.DrawText(g, lines[i], Theme.Small, new Rectangle(m, y, tw, h + S(2)), i == 0 ? p.Text : p.Muted, wrap);
-                y += h + S(i == 0 ? 12 : 8);
+                y += h + S(i == 0 ? 10 : 6);
             }
-            if (!Bridge.Connected)
-                Link(g, "Ordner öffnen", new Rectangle(m, ClientSize.Height - S(50), w - 2 * m, S(40)), delegate
-                {
-                    try { Process.Start("explorer.exe", "\"" + App.InDir("erweiterung") + "\""); } catch (Exception ex) { App.Log("ordner", ex); }
-                }, true);
+            if (!Bridge.Connected) Link(g, "Los", new Rectangle(m, ClientSize.Height - S(50), w - 2 * m, S(40)), ExtStart, true);
         }
 
         void Where(Graphics g, int m, int w)
