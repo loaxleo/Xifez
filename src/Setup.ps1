@@ -99,7 +99,7 @@ function Clear-Download {
     $never = @($env:USERPROFILE, $downloads, [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('MyDocuments')) |
              Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') }
     foreach ($f in $ZipFiles) { Remove-Retry (Join-Path $root ($f -replace '/', '\')) }
-    foreach ($d in "$root\src", $root) {
+    foreach ($d in "$root\src\erweiterung", "$root\src", $root) {
         if ($d.Length -le 3 -or $never -contains $d -or -not (Test-Path -LiteralPath $d)) { continue }
         if (@(Get-ChildItem -LiteralPath $d -Force).Count -eq 0) { Remove-Retry $d }
     }
