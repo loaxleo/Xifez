@@ -27,7 +27,7 @@ namespace XifezApp
 {
     static class App
     {
-        public const string Version = "1.8.1";
+        public const string Version = "1.9.0";
         public const string Name = "Xifez";
         public const string Repo = "loaxleo/Xifez";
         public static readonly string Exe = Application.ExecutablePath;
@@ -1441,7 +1441,7 @@ namespace XifezApp
 
         public Notice(string text, string action, Action click)
         {
-            this.text = text; this.action = action;
+            this.text = Tx.T(text); this.action = Tx.T(action);
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
@@ -1479,6 +1479,96 @@ namespace XifezApp
 
     class Spot { public bool Repeat; public Rectangle R; public Action Do; public string Id; }
 
+    // Deutsch oder Englisch. Im Code steht Deutsch; hier die englischen Texte dazu.
+    static class Tx
+    {
+        public static bool En = Settings.Get("sprache", System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "de" ? "de" : "en") == "en";
+
+        static readonly Dictionary<string, string> Words = new Dictionary<string, string>
+        {
+            { "Schläft", "Asleep" }, { "Wacht", "Awake" }, { "Freizeit", "Free time" }, { "Nicht im Lern-WLAN", "Not on study Wi-Fi" },
+            { "bis du klickst", "until you click" }, { "bis morgen", "until tomorrow" }, { "heute fertig", "done for today" },
+            { "den ganzen Tag", "all day" }, { "Zweiter Bildschirm", "Second screen" }, { "überall", "everywhere" },
+            { "Zeiten", "Times" }, { "Mehr", "More" }, { "Kalender", "Calendar" }, { "Wo", "Where" }, { "Wie streng", "How strict" },
+            { "Animationen", "Animations" }, { "Seiten", "Sites" }, { "Ausgenommen", "Exempt" }, { "Offene Fenster", "Open windows" },
+            { "Sprache", "Language" }, { "Zeit eintippen", "Type in times" }, { "Lern-WLAN", "Study Wi-Fi" }, { "verbunden", "connected" },
+            { "Etsik-Fokus mitschalten", "Switch Etsik focus too" }, { "Auch von loaleo: Etsik, für einen ruhigen Laptop ›", "Also by loaleo: Etsik, for a calm laptop ›" },
+            { "Überall wachen", "Awake everywhere" }, { "Kein Netzwerk", "No network" }, { "Am Beamer schlafen", "Sleep on a projector" },
+            { "Mit Windows starten", "Start with Windows" }, { "Social Media", "Social media" }, { "Andere Seiten", "Other sites" },
+            { "10 Sekunden vorher warnen", "Warn 10 seconds before" }, { "Grösse", "Size" }, { "Reihenfolge", "Order" },
+            { "immer fieser", "ever meaner" }, { "zufällig", "random" }, { "klein", "small" }, { "riesig", "huge" }, { "nie", "never" }, { "sofort", "instantly" },
+            { "Starren", "Stare" }, { "Bohrer", "Drill" }, { "Ameisen", "Ants" }, { "Pingpong", "Ping-pong" },
+            { "Heute frei", "Day off" }, { "Eintippen", "Type in" }, { "Zurücksetzen", "Reset" }, { "Ziehen = Zeit, nochmal ziehen = frei", "Drag = time, drag again = free" },
+            { "Zeit", "time" }, { "frei", "free" }, { "Hinzufügen", "Add" }, { "Noch keine Zeiten", "No times yet" },
+            { "Von, z. B. 08:15", "From, e.g. 08:15" }, { "Bis, z. B. 12:00", "Until, e.g. 12:00" }, { "Uhrzeit wie 08:15", "Time like 08:15" },
+            { "Bis muss nach Von sein", "Until must be after from" }, { "Mindestens einen Tag wählen", "Pick at least one day" },
+            { "Di", "Tu" }, { "Mi", "We" }, { "Do", "Th" }, { "So", "Su" },
+            { "Abo-Link des Kalenders kopieren, dann hier einfügen. Ohne Konto, gilt auch für Etsik.", "Copy the calendar's subscription link, then paste it here. No account, also used by Etsik." },
+            { "Google: Einstellungen › Kalender › Privatadresse im iCal-Format", "Google: Settings › your calendar › Secret address in iCal format" },
+            { "Apple: iCloud-Kalender teilen › Öffentlicher Kalender › Link kopieren", "Apple: share iCloud calendar › Public Calendar › copy link" },
+            { "Outlook: Einstellungen › Kalender › Freigegebene Kalender › Kalender veröffentlichen › ICS", "Outlook: Settings › Calendar › Shared calendars › Publish a calendar › ICS" },
+            { "Am besten ein eigener Kalender nur für Stundenplan oder Arbeit.", "Best: a separate calendar just for your timetable or work." },
+            { "oder Tabelle laden (Excel, CSV)", "or load a table (Excel, CSV)" }, { "Link einfügen", "Paste link" }, { "Aktualisieren", "Refresh" }, { "Trennen", "Disconnect" },
+            { "Neue Termine kommen von selbst, etwa jede Stunde. Etsik nutzt dieselben Zeiten.", "New events come by themselves, about every hour. Etsik uses the same times." },
+            { "noch nie abgerufen", "never fetched yet" }, { "Zuerst den Link kopieren", "Copy the link first" }, { "Link nicht gefunden", "Link not found" },
+            { "Kein Zugriff, geheimen Link nehmen", "No access, use the secret link" }, { "Keine Verbindung", "No connection" }, { "Kein Kalender-Link", "Not a calendar link" },
+            { "Kalender nicht lesbar", "Calendar not readable" }, { "Link geht nicht auf", "Link does not open" }, { "Verbinde …", "Connecting …" },
+            { "Keine Zeiten erkannt", "No times found" }, { "Woche aus Tabelle", "Week from a table" }, { "Tabelle (*.xlsx;*.csv;*.txt)|*.xlsx;*.csv;*.txt", "Table (*.xlsx;*.csv;*.txt)|*.xlsx;*.csv;*.txt" },
+            { "Seite eintippen, z. B. tiktok.com", "Type a site, e.g. tiktok.com" }, { "Noch nichts geschlossen", "Nothing closed yet" },
+            { "bleibt offen", "stays open" }, { "geht sofort zu", "closes instantly" }, { "Keine Seite erkannt", "No site recognised" },
+            { "Steht in «Alle Seiten» als Gruppe", "Listed as a group in «All sites»" }, { "Alle Seiten", "All sites" },
+            { "Nichts ausgenommen. Mit «−» bei einer Seite zählt sie nie mehr.", "Nothing exempt. With «−» a site never counts again." },
+            { "zurückholen", "bring back" }, { "Sucht …", "Searching …" }, { "Keine Seite offen", "No site open" },
+            { "Verbunden. Xifez sieht Tabs jetzt direkt im Browser, auch eingeklappt und im Vollbild.", "Connected. Xifez now sees tabs right in the browser, also collapsed and in full screen." },
+            { "Entfernen: auf der Erweiterungsseite bei «Xifez» auf «Entfernen».", "To remove: on the extensions page, click «Remove» at «Xifez»." },
+            { "2   Oben rechts den Schalter «Entwicklermodus» einschalten.", "2   Top right: turn on «Developer mode»." },
+            { "3   Oben links auf «Entpackte Erweiterung laden» klicken.", "3   Top left: click «Load unpacked»." },
+            { "4   Im Fenster oben in die Adresszeile klicken, Strg+V, Enter, dann «Ordner auswählen».", "4   In the window, click the address bar at the top, Ctrl+V, Enter, then «Select Folder»." },
+            { "5   Fertig: Hier steht nach ein paar Sekunden «Verbunden».", "5   Done: after a few seconds this says «Connected»." },
+            { "Los", "Go" }, { "Pfad kopiert", "Path copied" },
+            { "Weiter geht's, 25 Minuten Fokus", "Back to it, 25 minutes focus" }, { "5 Minuten frei", "5 minutes off" }, { "Doch wichtig", "Needed after all" },
+            { "Öffnen", "Open" }, { "Wach", "Awake" }, { "Beenden", "Quit" },
+            { "Suche …", "Searching …" }, { "Neueste Version", "Latest version" }, { "Lädt …", "Loading …" },
+        };
+
+        // Texte mit Zahlen oder Namen darin
+        static readonly KeyValuePair<Regex, Func<Match, string>>[] Patterns =
+        {
+            P(@"^bis (.+)$", m => "until " + T(m.Groups[1].Value)),
+            P(@"^Wachen in (.+)$", m => "Awake on " + m.Groups[1].Value),
+            P(@"^Runde (\d+)$", m => "Round " + m.Groups[1].Value),
+            P(@"^Fokus (.+)$", m => "Focus " + m.Groups[1].Value),
+            P(@"^Pause (.+)$", m => "Break " + m.Groups[1].Value),
+            P(@"^(\d+) Min$", m => m.Groups[1].Value + " min"),
+            P(@"^geht nach (.+) zu$", m => "closes after " + T(m.Groups[1].Value)),
+            P(@"^Social Media nach (.+)$", m => "Social media after " + T(m.Groups[1].Value)),
+            P(@"^Social Media (.+)$", m => "Social media " + T(m.Groups[1].Value)),
+            P(@"^(\d+) von (\d+)$", m => m.Groups[1].Value + " of " + m.Groups[2].Value),
+            P(@"^Diese Woche aus (.+)$", m => "This week from " + T(m.Groups[1].Value)),
+            P(@"^(.+)-Kalender$", m => m.Groups[1].Value + " Calendar"),
+            P(@"^(.+) verbunden$", m => T(m.Groups[1].Value) + " connected"),
+            P(@"^abgerufen heute (.+)$", m => "fetched today " + m.Groups[1].Value),
+            P(@"^abgerufen (.+)$", m => "fetched " + m.Groups[1].Value),
+            P(@"^(.+) ist zu$", m => m.Groups[1].Value + " is closed"),
+            P(@"^(\d+) Zeiten übernommen$", m => m.Groups[1].Value + " times taken over"),
+            P(@"^(.+) installieren$", m => "Install " + m.Groups[1].Value),
+            P(@"^(.+) eintippen$", m => "Type " + m.Groups[1].Value),
+            P(@"^Freiwillig, für (.+) und andere Chromium-Browser \(nicht Firefox\)\. Nichts verlässt den PC\.$", m => "Optional, for " + m.Groups[1].Value + " and other Chromium browsers (not Firefox). Nothing leaves the PC."),
+            P(@"^1   Unten auf «Los» klicken\. (.+) öffnet die Erweiterungen, der Ordnerpfad ist kopiert\.$", m => "1   Click «Go» below. " + m.Groups[1].Value + " opens its extensions, the folder path is copied."),
+        };
+
+        static KeyValuePair<Regex, Func<Match, string>> P(string re, Func<Match, string> f) { return new KeyValuePair<Regex, Func<Match, string>>(new Regex(re), f); }
+
+        public static string T(string de)
+        {
+            if (!En || string.IsNullOrEmpty(de)) return de;
+            string en;
+            if (Words.TryGetValue(de, out en)) return en;
+            foreach (var p in Patterns) { Match m = p.Key.Match(de); if (m.Success) return p.Value(m); }
+            return de;
+        }
+    }
+
     class MainForm : Form
     {
         const TextFormatFlags Base = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
@@ -1487,7 +1577,7 @@ namespace XifezApp
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 30 };
         readonly Bitmap[] faces = new Bitmap[4];            // Augen offen ohne Pupillen, halb zu, fast zu, schlafend
         Bitmap mini;                                        // kleines Kreuz fuer die Seitenliste
-        readonly TextBox typer = new TextBox();
+        readonly TextBox typer = new TextBox(), from = new TextBox(), till = new TextBox();
         List<string> open;                                  // gerade offene Seiten, null = sucht noch
         double lookX, lookY;                                // Blick, -1 bis 1
         readonly NotifyIcon tray = new NotifyIcon();
@@ -1500,6 +1590,19 @@ namespace XifezApp
         DateTime blink = DateTime.Now.AddSeconds(3), versionReset = DateTime.MaxValue, nextUpdate = DateTime.Now.AddMinutes(1);
 
         static int S(float v) { return Theme.S(v); }
+        static string T(string de) { return Tx.T(de); }
+
+        // alle Texte laufen durch die Uebersetzung (Deutsch oder Englisch)
+        static void Draw(Graphics g, string text, Font f, Rectangle r, Color c, TextFormatFlags fl) { TextRenderer.DrawText(g, T(text), f, r, c, fl); }
+        static Size Measure(Graphics g, string text, Font f, Size s, TextFormatFlags fl) { return TextRenderer.MeasureText(g, T(text), f, s, fl); }
+
+        // Sprache gewechselt: Menue und Hinweise in den Feldern neu
+        void Relabel()
+        {
+            foreach (ToolStripItem i in tray.ContextMenuStrip.Items) if (i.Tag is string) i.Text = T((string)i.Tag);
+            foreach (TextBox t in new[] { typer, from, till }) if (t.IsHandleCreated && t.Tag is string) Native.SendMessage(t.Handle, 0x1501, (IntPtr)1, T((string)t.Tag));
+            Invalidate();
+        }
 
         public MainForm(bool hidden)
         {
@@ -1519,15 +1622,15 @@ namespace XifezApp
             TrayIcon();
             tray.MouseClick += delegate(object o, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Open(); };
             tray.ContextMenuStrip = new ContextMenuStrip();
-            tray.ContextMenuStrip.Items.Add("Öffnen", null, delegate { Open(); });
-            var wake = new ToolStripMenuItem("Wach");
+            tray.ContextMenuStrip.Items.Add(T("Öffnen"), null, delegate { Open(); }).Tag = "Öffnen";
+            var wake = new ToolStripMenuItem(T("Wach")) { Tag = "Wach" };
             wake.Click += delegate { Guard.Click(); };
-            var pomo = new ToolStripMenuItem("Pomodoro");
+            var pomo = new ToolStripMenuItem("Pomodoro") { Tag = "Pomodoro" };
             pomo.Click += delegate { Guard.TogglePomodoro(); };
             tray.ContextMenuStrip.Items.Add(wake);
             tray.ContextMenuStrip.Items.Add(pomo);
             tray.ContextMenuStrip.Opening += delegate { wake.Checked = Guard.Awake; pomo.Checked = Guard.Pomo; };
-            tray.ContextMenuStrip.Items.Add("Beenden", null, delegate { quit = true; Close(); });
+            tray.ContextMenuStrip.Items.Add(T("Beenden"), null, delegate { quit = true; Close(); }).Tag = "Beenden";
             tray.Visible = true;
 
             // Seite eintippen (nur auf "Seiten" sichtbar)
@@ -1538,8 +1641,18 @@ namespace XifezApp
             {
                 if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; AddTyped(); }
             };
-            typer.HandleCreated += delegate { Native.SendMessage(typer.Handle, 0x1501, (IntPtr)1, "Seite eintippen, z. B. tiktok.com"); };   // grauer Hinweis
+            Hint(typer, "Seite eintippen, z. B. tiktok.com");   // grauer Hinweis
             Controls.Add(typer);
+            foreach (TextBox t in new[] { from, till })
+            {
+                t.BorderStyle = BorderStyle.None;
+                t.Font = Theme.Normal;
+                t.Visible = false;
+                t.KeyDown += delegate(object o, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; if (o == from) till.Focus(); else AddTime(); } };
+                Controls.Add(t);
+            }
+            Hint(from, "Von, z. B. 08:15");
+            Hint(till, "Bis, z. B. 12:00");
 
             Guard.Say = delegate(string t) { OnUi(delegate { ShowNotice(new Notice(t, "", Open)); }); };
             Guard.Closed = delegate(Page q) { OnUi(delegate { Offer(q); }); };
@@ -1694,7 +1807,7 @@ namespace XifezApp
             foreach (bool awake in new[] { false, true })
             {
                 Guard.Awake = awake; Guard.State = awake ? "Wacht" : "Schläft"; Guard.Hint = awake ? "eduroam" : "Nicht im Lern-WLAN";
-                foreach (string n in new[] { "", "Zeiten", "Kalender", "Mehr", "Wo", "Wie streng", "Animationen", "Seiten", "Ausgenommen", "Offene Fenster", "Browser" })
+                foreach (string n in new[] { "", "Zeiten", "Zeit eintippen", "Kalender", "Mehr", "Wo", "Wie streng", "Animationen", "Seiten", "Ausgenommen", "Offene Fenster", "Browser" })
                 {
                     page = n;
                     using (var b = new Bitmap(Width, Height))
@@ -1781,7 +1894,7 @@ namespace XifezApp
             Palette p = Theme.P;
             bool h = Add("l" + text, r, a);
             if (down == "l" + text) r.Offset(0, 1);
-            TextRenderer.DrawText(g, text, Theme.Bold, r, main ? (h ? Theme.Mix(p.Accent, p.Text, 0.35f) : p.Accent) : h ? p.Text : p.Muted, Mid);
+            Draw(g, text, Theme.Bold, r, main ? (h ? Theme.Mix(p.Accent, p.Text, 0.35f) : p.Accent) : h ? p.Text : p.Muted, Mid);
         }
 
         void Switch(Graphics g, int right, int mid, bool on)
@@ -1799,10 +1912,10 @@ namespace XifezApp
             int a = S(22), h = S(40);
             var rr = new Rectangle(right - a, mid - h / 2, a, h);
             var rl = new Rectangle(right - width, mid - h / 2, a, h);
-            TextRenderer.DrawText(g, "›", Theme.Title, rr, Add(id + "+", rr, delegate { change(1); }) ? p.Text : p.Muted, Mid);
-            TextRenderer.DrawText(g, "‹", Theme.Title, rl, Add(id + "-", rl, delegate { change(-1); }) ? p.Text : p.Muted, Mid);
+            Draw(g, "›", Theme.Title, rr, Add(id + "+", rr, delegate { change(1); }) ? p.Text : p.Muted, Mid);
+            Draw(g, "‹", Theme.Title, rl, Add(id + "-", rl, delegate { change(-1); }) ? p.Text : p.Muted, Mid);
             spots[spots.Count - 1].Repeat = spots[spots.Count - 2].Repeat = true;
-            TextRenderer.DrawText(g, text, Theme.Normal, new Rectangle(rl.Right, rl.Top, rr.Left - rl.Right, h), p.Text, Mid);
+            Draw(g, text, Theme.Normal, new Rectangle(rl.Right, rl.Top, rr.Left - rl.Right, h), p.Text, Mid);
             return rl.Left;
         }
 
@@ -1826,8 +1939,8 @@ namespace XifezApp
             }
             if (page == "")
             {
-                int lw = TextRenderer.MeasureText(g, "loaleo", Theme.Bold, Size.Empty, Base).Width;
-                TextRenderer.DrawText(g, "loaleo", Theme.Bold, new Rectangle(m, top, lw + S(4), head), p.Text, Lft);
+                int lw = Measure(g, "loaleo", Theme.Bold, Size.Empty, Base).Width;
+                Draw(g, "loaleo", Theme.Bold, new Rectangle(m, top, lw + S(4), head), p.Text, Lft);
                 float q = 6.5f * Theme.Scale, my = top + S(15);
                 // wie in Etsik: links der Halbkreis (Weiss/Graphit), rechts der Farbpunkt in sanftem Ton; beide immer da
                 var r = new Rectangle(m + lw + S(4), top + S(2), S(26), S(26));
@@ -1842,34 +1955,35 @@ namespace XifezApp
                 using (var pen = new Pen(hc ? p.Text : quiet, Math.Max(1f, 1.5f * Theme.Scale))) g.DrawEllipse(pen, mx - q, my - q, 2 * q, 2 * q);
                 string v = Updater.Available != null && !checking && versionReset == DateTime.MaxValue ? Updater.Available + " installieren" : version;
                 bool news = v.EndsWith("installieren");
-                int vw = TextRenderer.MeasureText(g, v, Theme.Small, Size.Empty, Base).Width + S(6);
+                int vw = Measure(g, v, Theme.Small, Size.Empty, Base).Width + S(6);
                 var vr = new Rectangle(w - m - S(24) - vw, top, vw, head);
                 bool vh = Add("version", vr, delegate { if (Updater.Available != null) Install(); else Check(true); });
-                TextRenderer.DrawText(g, v, news ? Theme.SmallBold : Theme.Small, vr, vh ? p.Text : news ? p.Accent : p.Muted, Rgt);
+                Draw(g, v, news ? Theme.SmallBold : Theme.Small, vr, vh ? p.Text : news ? p.Accent : p.Muted, Rgt);
                 Home(g, w);
             }
             else
             {
                 var r = new Rectangle(m - S(2), top, S(160), head);
                 bool h = Add("back", r, GoBack);
-                TextRenderer.DrawText(g, "‹  " + page.ToUpperInvariant(), Theme.SmallBold, r, h ? p.Text : p.Muted, Lft);
+                Draw(g, "‹  " + T(page).ToUpperInvariant(), Theme.SmallBold, r, h ? p.Text : p.Muted, Lft);
                 if (version != "v" + App.Version)
                 {
                     // kurze Meldung (Verbinde …, Fehler) auch auf den Unterseiten, links vom ×
                     var vr = new Rectangle(m + S(110), top, w - 2 * m - S(134), head);
-                    TextRenderer.DrawText(g, version, Theme.Small, vr, p.Muted, Rgt | TextFormatFlags.EndEllipsis);
+                    Draw(g, version, Theme.Small, vr, p.Muted, Rgt | TextFormatFlags.EndEllipsis);
                 }
                 else if (page == "Zeiten")
                 {
                     // oben rechts: Kalender verbinden oder der verbundene Kalender
                     string k = Linked ? Zeiten.CalendarName : "Kalender";
-                    int kw = TextRenderer.MeasureText(g, k, Theme.Small, Size.Empty, Base).Width + S(6);
+                    int kw = Measure(g, k, Theme.Small, Size.Empty, Base).Width + S(6);
                     var kr = new Rectangle(w - m - S(24) - kw, top, kw, head);   // links vom ×
-                    TextRenderer.DrawText(g, k, Theme.SmallBold, kr, Add("kal", kr, delegate { Go("Kalender"); }) ? p.Text : p.Muted, Rgt);
+                    Draw(g, k, Theme.SmallBold, kr, Add("kal", kr, delegate { Go("Kalender"); }) ? p.Text : p.Muted, Rgt);
                 }
                 switch (page)
                 {
                     case "Zeiten": Times(g, m, w); break;
+                    case "Zeit eintippen": TypePage(g, m, w); break;
                     case "Kalender": CalendarPage(g, m, w); break;
                     case "Offene Fenster": OpenPage(g, m, w); break;
                     case "Ausgenommen": ExemptPage(g, m, w); break;
@@ -1893,10 +2007,10 @@ namespace XifezApp
             if (down == "kreuz") f.Offset(0, S(2));
             if (face >= 0 && faces[face] != null) g.DrawImageUnscaled(faces[face], f.Location);
             if (face == 0) Pupils(g, f);
-            TextRenderer.DrawText(g, Guard.State, Theme.Title, new Rectangle(0, S(268), w, S(26)), p.Text, Mid);
+            Draw(g, Guard.State, Theme.Title, new Rectangle(0, S(268), w, S(26)), p.Text, Mid);
             var hr = new Rectangle(S(60), S(290), w - S(120), S(26));
             bool hh = Guard.State == "Schläft" && !Guard.Off && Add("wo", hr, delegate { Go("Wo"); });
-            TextRenderer.DrawText(g, Guard.Hint, Theme.Small, hr, hh ? p.Text : p.Muted, Mid | TextFormatFlags.EndEllipsis);
+            Draw(g, Guard.Hint, Theme.Small, hr, hh ? p.Text : p.Muted, Mid | TextFormatFlags.EndEllipsis);
             int y = ClientSize.Height - S(46), c = (w - S(30)) / 3;
             Link(g, "Pomodoro", new Rectangle(S(15), y, c, S(30)), Guard.TogglePomodoro, Guard.Pomo);
             Link(g, "Zeiten", new Rectangle(S(15) + c, y, c, S(30)), delegate { Go("Zeiten"); }, false);
@@ -1930,8 +2044,19 @@ namespace XifezApp
         {
             page = name; hover = null;
             typer.Visible = name == "Seiten";
-            if (name != "Seiten") { typer.Text = ""; ActiveControl = null; }
+            from.Visible = till.Visible = name == "Zeit eintippen";
+            if (name != "Seiten") typer.Text = "";
+            if (name != "Zeit eintippen") from.Text = till.Text = "";
+            ActiveControl = null;
             Invalidate();
+        }
+
+        // grauer Hinweis im leeren Feld, in der gewaehlten Sprache
+        void Hint(TextBox t, string text)
+        {
+            t.Tag = text;
+            if (t.IsHandleCreated) Native.SendMessage(t.Handle, 0x1501, (IntPtr)1, T(text));
+            else t.HandleCreated += delegate { Native.SendMessage(t.Handle, 0x1501, (IntPtr)1, T((string)t.Tag)); };
         }
 
         void GoBack()
@@ -1940,6 +2065,7 @@ namespace XifezApp
             {
                 case "Wo": case "Wie streng": case "Animationen": case "Seiten": Go("Mehr"); break;
                 case "Offene Fenster": case "Ausgenommen": Go("Seiten"); break;
+                case "Zeit eintippen": Go("Zeiten"); break;
                 case "Browser": Go("Mehr"); break;
                 case "Kalender": Go("Zeiten"); break;
                 default: Go(""); break;
@@ -1949,7 +2075,7 @@ namespace XifezApp
         // --- Zeilen ---------------------------------------------------------------
         void Label(Graphics g, string text, int m, int y, int width, bool muted)
         {
-            TextRenderer.DrawText(g, text, Theme.Normal, new Rectangle(m, y - S(20), width, S(40)), muted ? Theme.P.Muted : Theme.P.Text, Lft);
+            Draw(g, text, Theme.Normal, new Rectangle(m, y - S(20), width, S(40)), muted ? Theme.P.Muted : Theme.P.Text, Lft);
         }
 
         void Toggle(Graphics g, string text, int m, int w, int y, bool on, Action flip)
@@ -1965,6 +2091,17 @@ namespace XifezApp
             Stepper(g, text, w - m + S(6), y, S(130), value, change);
         }
 
+        // Zeile wie "Open", aber der Klick aendert direkt (z. B. Sprache)
+        void Pick(Graphics g, string text, int m, int w, int y, string value, Action a)
+        {
+            Palette p = Theme.P;
+            var r = new Rectangle(m - S(10), y - S(20), w - 2 * m + S(20), S(40));
+            if (Add("o" + text, r, a))
+                using (GraphicsPath q = Theme.Round(r, S(12))) using (var b = new SolidBrush(down == "o" + text ? p.FaceOn : p.Face)) g.FillPath(b, q);
+            Label(g, text, m, y, S(120), false);
+            Draw(g, value, Theme.Small, new Rectangle(w - m - S(130), y - S(20), S(130), S(40)), p.Muted, Rgt | TextFormatFlags.EndEllipsis);
+        }
+
         void Open(Graphics g, string text, int m, int w, int y, string value)
         {
             Palette p = Theme.P;
@@ -1972,23 +2109,25 @@ namespace XifezApp
             if (Add("o" + text, r, delegate { Go(text); }))
                 using (GraphicsPath q = Theme.Round(r, S(12))) using (var b = new SolidBrush(down == "o" + text ? p.FaceOn : p.Face)) g.FillPath(b, q);
             Label(g, text, m, y, S(120), false);
-            TextRenderer.DrawText(g, value, Theme.Small, new Rectangle(w - m - S(130), y - S(20), S(130), S(40)), p.Muted, Rgt | TextFormatFlags.EndEllipsis);
+            Draw(g, value, Theme.Small, new Rectangle(w - m - S(130), y - S(20), S(130), S(40)), p.Muted, Rgt | TextFormatFlags.EndEllipsis);
         }
 
         // --- Seiten ---------------------------------------------------------------
         // --- Woche zum Ziehen -------------------------------------------------------
-        // Waagrecht = Uhrzeit, senkrecht = Tage. Auf leer beginnen malt wach, auf voll beginnen radiert.
+        // Spalten = Tage (Mo links), Zeilen = Uhrzeit (oben frueh). Auf leer beginnen malt, auf voll beginnen radiert.
         static readonly string[] Days = { "Mo", "Di", "Mi", "Do", "Fr", "Sa", "So" };
         const int First = 12;                               // ab 06:00
         Point dragFrom = new Point(-1, 0), dragTo;          // X = halbe Stunde, Y = Tag
         bool dragOn;
 
-        RectangleF Grid { get { return new RectangleF(S(50), S(84), ClientSize.Width - S(70), S(28) * 7); } }
+        RectangleF Grid { get { return new RectangleF(S(50), S(84), ClientSize.Width - S(70), S(196)); } }
+        float Col { get { return Grid.Width / 7f; } }
 
         Point Slot(Point q)
         {
             RectangleF r = Grid;
-            return new Point(Math.Max(First, Math.Min(47, First + (int)Math.Floor((q.X - r.X) / r.Width * (48 - First)))), Math.Max(0, Math.Min(6, (int)Math.Floor((q.Y - r.Y) / S(28)))));
+            int i = First + (int)Math.Floor((q.Y - r.Y) / r.Height * (48 - First)), d = (int)Math.Floor((q.X - r.X) / Col);
+            return new Point(Math.Max(First, Math.Min(47, i)), Math.Max(0, Math.Min(6, d)));
         }
 
         bool Dragged(int d, int i)
@@ -2000,44 +2139,176 @@ namespace XifezApp
         {
             Palette p = Theme.P;
             RectangleF r = Grid;
-            float c = r.Width / (48 - First);
+            float c = r.Height / (48 - First), cw = Col;
             for (int h = 6; h <= 24; h += 3)
-                TextRenderer.DrawText(g, h.ToString(), Theme.Small, new Rectangle((int)(r.X + (h * 2 - First) * c) - S(15), S(60), S(30), S(20)), p.Muted, Mid);
+                Draw(g, h.ToString(), Theme.Small, new Rectangle(m - S(4), (int)(r.Y + (h * 2 - First) * c) - S(10), S(26), S(20)), p.Muted, Rgt);
             int today = Day.Index(DateTime.Now);
             bool linked = Linked;
             DateTime monday = DateTime.Today.AddDays(-today);
             for (int d = 0; d < 7; d++)
             {
                 int n = d;
-                float y = r.Y + d * S(28);
+                float x = r.X + d * cw;
                 // mit Kalender: diese Woche, wie sie im Kalender steht (nur anschauen)
                 Day plan = linked ? Guard.On(monday.AddDays(d)) : Guard.Plan(d);
-                // Name des Tages: Klick leert den Tag oder fuellt ihn mit 8-12 und 13-17
-                var lr = new Rectangle(m - S(4), (int)y, S(32), S(28));
+                // Name des Tages oben: Klick leert den Tag oder fuellt ihn mit 8-12 und 13-17
+                var lr = new Rectangle((int)x, S(58), (int)cw, S(24));
                 bool hv = !linked && Add("tag" + d, lr, delegate { Guard.SavePlan(n, plan.Any ? new Day() : Guard.Standard(0)); });
-                TextRenderer.DrawText(g, Days[d], d == today ? Theme.Bold : Theme.Normal, new Rectangle(m, lr.Y, S(28), lr.Height), hv || d == today ? p.Text : p.Muted, Lft);
-                var row = new RectangleF(r.X, y + S(4), r.Width, S(20));
-                using (GraphicsPath q = Theme.Round(row, S(5))) using (var b = new SolidBrush(p.FaceOn)) g.FillPath(b, q);
+                Draw(g, Days[d], d == today ? Theme.Bold : Theme.Normal, lr, hv || d == today ? p.Text : p.Muted, Mid);
+                var col = new RectangleF(x + S(3), r.Y, cw - S(6), r.Height);
+                using (GraphicsPath q = Theme.Round(col, S(5))) using (var b = new SolidBrush(p.FaceOn)) g.FillPath(b, q);
                 for (int i = First; i < 48; i++)
                 {
                     if (!(Dragged(d, i) ? dragOn : plan.S[i])) continue;
                     int e = i;
                     while (e + 1 < 48 && (Dragged(d, e + 1) ? dragOn : plan.S[e + 1])) e++;
-                    using (GraphicsPath q = Theme.Round(new RectangleF(r.X + (i - First) * c + 0.5f, row.Y, (e - i + 1) * c - 1, row.Height), S(5)))
+                    using (GraphicsPath q = Theme.Round(new RectangleF(col.X, r.Y + (i - First) * c + 0.5f, col.Width, (e - i + 1) * c - 1), S(5)))
                     using (var b = new SolidBrush(p.Accent)) g.FillPath(b, q);
                     i = e;
                 }
             }
-            string text = linked ? "Diese Woche aus " + Zeiten.CalendarName + (Zeiten.CalendarName == "Kalender" ? "" : "-Kalender") : "Ziehen = Zeit, nochmal ziehen = frei";
+            string text = linked ? "Diese Woche aus " + CalName : "Ziehen = Zeit, nochmal ziehen = frei";
             if (dragFrom.X >= 0)
             {
                 int a = Math.Min(dragFrom.Y, dragTo.Y), b = Math.Max(dragFrom.Y, dragTo.Y);
-                text = Days[a] + (b > a ? "–" + Days[b] : "") + "  " + Day.Text(Math.Min(dragFrom.X, dragTo.X) * 30) + "–" + Day.Text((Math.Max(dragFrom.X, dragTo.X) + 1) * 30) + (dragOn ? "  wach" : "  frei");
+                text = T(Days[a]) + (b > a ? "–" + T(Days[b]) : "") + "  " + Day.Text(Math.Min(dragFrom.X, dragTo.X) * 30) + "–" + Day.Text((Math.Max(dragFrom.X, dragTo.X) + 1) * 30) + "  " + T(dragOn ? "Zeit" : "frei");
             }
-            TextRenderer.DrawText(g, text, dragFrom.X >= 0 ? Theme.Bold : Theme.Small, new Rectangle(m, S(288), w - 2 * m, S(24)), dragFrom.X >= 0 ? p.Text : p.Muted, Mid);
-            if (linked) { Link(g, "Heute frei", new Rectangle(m, ClientSize.Height - S(50), w - 2 * m, S(40)), delegate { Guard.FreeToday = !Guard.FreeToday; }, Guard.FreeToday); return; }
-            Link(g, "Heute frei", new Rectangle(m, ClientSize.Height - S(50), w / 2 - m, S(40)), delegate { Guard.FreeToday = !Guard.FreeToday; }, Guard.FreeToday);
-            Link(g, "Zurücksetzen", new Rectangle(w / 2, ClientSize.Height - S(50), w / 2 - m, S(40)), delegate { for (int i = 0; i < 7; i++) Guard.SavePlan(i, Guard.Standard(i)); }, false);
+            Draw(g, text, dragFrom.X >= 0 ? Theme.Bold : Theme.Small, new Rectangle(m, S(288), w - 2 * m, S(24)), dragFrom.X >= 0 ? p.Text : p.Muted, Mid);
+            int y = ClientSize.Height - S(46), k = (w - S(30)) / 3;
+            if (linked) { Link(g, "Heute frei", new Rectangle(m, y, w - 2 * m, S(30)), delegate { Guard.FreeToday = !Guard.FreeToday; }, Guard.FreeToday); return; }
+            Link(g, "Heute frei", new Rectangle(S(15), y, k, S(30)), delegate { Guard.FreeToday = !Guard.FreeToday; }, Guard.FreeToday);
+            Link(g, "Eintippen", new Rectangle(S(15) + k, y, k, S(30)), delegate { Go("Zeit eintippen"); }, false);
+            Link(g, "Zurücksetzen", new Rectangle(S(15) + 2 * k, y, k, S(30)), delegate { for (int i = 0; i < 7; i++) Guard.SavePlan(i, Guard.Standard(i)); }, false);
+        }
+
+        static string CalName { get { string n = Zeiten.CalendarName; return n == "Kalender" ? "Kalender" : n + "-Kalender"; } }
+
+        // --- Zeiten eintippen: Von, Bis, Tage waehlen; darunter alle Zeiten als Zeilen ----------
+        readonly bool[] pick = { true, true, true, true, true, false, false };
+
+        void TypePage(Graphics g, int m, int w)
+        {
+            Palette p = Theme.P;
+            // zwei Felder: Von und Bis
+            int fw = (w - 2 * m - S(30)) / 2;
+            Field(g, from, new Rectangle(m - S(10), S(56), fw + S(10), S(36)));
+            Draw(g, "–", Theme.Normal, new Rectangle(m + fw, S(56), S(30), S(36)), p.Muted, Mid);
+            Field(g, till, new Rectangle(m + fw + S(30), S(56), fw + S(10), S(36)));
+            // Tage als Kreise, mehrere waehlbar
+            float cw = (w - 2 * m + S(20)) / 7f;
+            for (int d = 0; d < 7; d++)
+            {
+                int n = d;
+                var r = new Rectangle((int)(m - S(10) + d * cw), S(102), (int)cw, S(34));
+                bool h = Add("t" + d, r, delegate { pick[n] = !pick[n]; });
+                float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, rad = S(14);
+                using (var b = new SolidBrush(pick[d] ? p.Accent : h ? p.FaceOn : p.Face)) g.FillEllipse(b, cx - rad, cy - rad, 2 * rad, 2 * rad);
+                Draw(g, Days[d], Theme.SmallBold, r, pick[d] ? p.Knob : p.Text, Mid);
+            }
+            // vorhandene Zeiten: Zeile = Uhrzeit + Tage, "−" nimmt sie weg
+            int y = S(166);
+            List<Block> all = Blocks();
+            if (all.Count == 0) Draw(g, "Noch keine Zeiten", Theme.Small, new Rectangle(m, y - S(12), w - 2 * m, S(24)), p.Muted, Lft);
+            foreach (Block b in all)
+            {
+                if (y > ClientSize.Height - S(70)) break;
+                Block bb = b;
+                var minus = new Rectangle(m - S(10), y - S(16), S(30), S(32));
+                Draw(g, "−", Theme.Title, minus, Add("bx" + b.From + b.To + b.DaysText, minus, delegate { Remove(bb); }) ? p.Text : p.Muted, Mid);
+                Draw(g, Day.Text(b.From) + "–" + Day.Text(b.To), Theme.Normal, new Rectangle(m + S(18), y - S(16), S(110), S(32)), p.Text, Lft);
+                Draw(g, b.DaysText, Theme.Small, new Rectangle(m + S(128), y - S(16), w - 2 * m - S(128), S(32)), p.Muted, Rgt);
+                y += S(32);
+            }
+            Link(g, "Hinzufügen", new Rectangle(m, ClientSize.Height - S(50), w - 2 * m, S(40)), AddTime, true);
+        }
+
+        void Field(Graphics g, TextBox t, Rectangle box)
+        {
+            Palette p = Theme.P;
+            using (GraphicsPath q = Theme.Round(box, S(12))) using (var b = new SolidBrush(p.Face)) g.FillPath(b, q);
+            if (t.BackColor != p.Face) t.BackColor = p.Face;
+            if (t.ForeColor != p.Text) t.ForeColor = p.Text;
+            int th = t.PreferredHeight;
+            var tb = new Rectangle(box.X + S(10), box.Y + (box.Height - th) / 2, box.Width - S(20), th);
+            if (t.Bounds != tb) t.Bounds = tb;
+        }
+
+        class Block { public int From, To; public List<int> Days = new List<int>(); public string DaysText; }
+
+        // Zeitbloecke der Woche, gleiche Uhrzeit an mehreren Tagen = eine Zeile
+        List<Block> Blocks()
+        {
+            var list = new List<Block>();
+            for (int d = 0; d < 7; d++)
+            {
+                Day plan = Guard.Plan(d);
+                for (int i = 0; i < 48; i++)
+                {
+                    if (!plan.S[i]) continue;
+                    int e = i;
+                    while (e + 1 < 48 && plan.S[e + 1]) e++;
+                    Block b = list.Find(delegate(Block x) { return x.From == i * 30 && x.To == (e + 1) * 30; });
+                    if (b == null) { b = new Block { From = i * 30, To = (e + 1) * 30 }; list.Add(b); }
+                    b.Days.Add(d);
+                    i = e;
+                }
+            }
+            list.Sort(delegate(Block a, Block b) { return a.From != b.From ? a.From.CompareTo(b.From) : a.To.CompareTo(b.To); });
+            foreach (Block b in list) b.DaysText = DayRange(b.Days);
+            return list;
+        }
+
+        // Mo, Di, Mi, Do, Fr -> "Mo–Fr"; Mo, Mi -> "Mo, Mi"
+        string DayRange(List<int> d)
+        {
+            var parts = new List<string>();
+            for (int i = 0; i < d.Count; i++)
+            {
+                int j = i;
+                while (j + 1 < d.Count && d[j + 1] == d[j] + 1) j++;
+                parts.Add(j - i >= 2 ? T(Days[d[i]]) + "–" + T(Days[d[j]]) : j > i ? T(Days[d[i]]) + ", " + T(Days[d[j]]) : T(Days[d[i]]));
+                i = j;
+            }
+            return string.Join(", ", parts.ToArray());
+        }
+
+        void Remove(Block b)
+        {
+            foreach (int d in b.Days)
+            {
+                Day plan = Guard.Plan(d);
+                plan.Set(b.From / 30, b.To / 30 - 1, false);
+                Guard.SavePlan(d, plan);
+            }
+            Guard.Refresh();
+        }
+
+        // "8", "8:15", "08.15", "815" -> Minuten; -1 = keine Uhrzeit
+        static int Clock(string text)
+        {
+            Match t = Regex.Match((text ?? "").Trim(), @"^(\d{1,2})(?:[:.h ]?(\d{2}))?$");
+            if (!t.Success) return -1;
+            int h = int.Parse(t.Groups[1].Value), mi = t.Groups[2].Success ? int.Parse(t.Groups[2].Value) : 0;
+            return h <= 24 && mi < 60 && h * 60 + mi <= 1440 ? h * 60 + mi : -1;
+        }
+
+        void AddTime()
+        {
+            int a = Clock(from.Text), b = Clock(till.Text);
+            if (a < 0 || b < 0) { Say("Uhrzeit wie 08:15", 4); return; }
+            if (b <= a) { Say("Bis muss nach Von sein", 4); return; }
+            if (Array.IndexOf(pick, true) < 0) { Say("Mindestens einen Tag wählen", 4); return; }
+            for (int d = 0; d < 7; d++)
+            {
+                if (!pick[d]) continue;
+                Day plan = Guard.Plan(d);
+                plan.Set(a / 30, (b + 29) / 30 - 1, true);      // jede angebrochene halbe Stunde zaehlt
+                Guard.SavePlan(d, plan);
+            }
+            from.Text = till.Text = "";
+            from.Focus();
+            Guard.Refresh();
+            Invalidate();
         }
 
         // --- Kalender ----------------------------------------------------------------
@@ -2056,8 +2327,8 @@ namespace XifezApp
                 Label(g, (name == "Kalender" ? "Kalender" : name + "-Kalender") + " verbunden", m, S(80), w - 2 * m, false);
                 DateTime? f = Zeiten.Fetched;
                 string when = f == null ? "noch nie abgerufen" : "abgerufen " + (f.Value.Date == DateTime.Today ? "heute " : f.Value.ToString("dd.MM. ")) + f.Value.ToString("HH:mm");
-                TextRenderer.DrawText(g, when, Theme.Small, new Rectangle(m, S(98), w - 2 * m, S(24)), p.Muted, Lft);
-                TextRenderer.DrawText(g, "Neue Termine kommen von selbst, etwa jede Stunde. Etsik nutzt dieselben Zeiten.",
+                Draw(g, when, Theme.Small, new Rectangle(m, S(98), w - 2 * m, S(24)), p.Muted, Lft);
+                Draw(g, "Neue Termine kommen von selbst, etwa jede Stunde. Etsik nutzt dieselben Zeiten.",
                     Theme.Small, new Rectangle(m, S(134), w - 2 * m, S(60)), p.Muted, wrap);
                 Link(g, "Aktualisieren", new Rectangle(m, bottom, w / 2 - m, S(40)), delegate { Link(Zeiten.Calendar); }, false);
                 Link(g, "Trennen", new Rectangle(w / 2, bottom, w / 2 - m, S(40)), delegate { Zeiten.Disconnect(); Invalidate(); }, false);
@@ -2075,13 +2346,13 @@ namespace XifezApp
             int y = S(64), tw = w - 2 * m;
             for (int i = 0; i < lines.Length; i++)
             {
-                int h = TextRenderer.MeasureText(g, lines[i], Theme.Small, new Size(tw, 1000), wrap).Height;
-                TextRenderer.DrawText(g, lines[i], Theme.Small, new Rectangle(m, y, tw, h + S(2)), i == 0 ? p.Text : p.Muted, wrap);
+                int h = Measure(g, lines[i], Theme.Small, new Size(tw, 1000), wrap).Height;
+                Draw(g, lines[i], Theme.Small, new Rectangle(m, y, tw, h + S(2)), i == 0 ? p.Text : p.Muted, wrap);
                 y += h + S(i == 0 ? 12 : 8);
             }
             // selten gebraucht: Woche aus einer Tabelle, darum nur klein
             var tr = new Rectangle(m, bottom - S(26), w - 2 * m, S(22));
-            TextRenderer.DrawText(g, "oder Tabelle laden (Excel, CSV)", Theme.Small, tr, Add("tabelle", tr, OpenTable) ? p.Text : p.Off, Mid);
+            Draw(g, "oder Tabelle laden (Excel, CSV)", Theme.Small, tr, Add("tabelle", tr, OpenTable) ? p.Text : p.Muted, Mid);
             Link(g, "Link einfügen", new Rectangle(m, bottom, w - 2 * m, S(40)), delegate
             {
                 string t = null;
@@ -2127,7 +2398,7 @@ namespace XifezApp
 
         void OpenTable()
         {
-            using (var d = new OpenFileDialog { Filter = "Tabelle (*.xlsx;*.csv;*.txt)|*.xlsx;*.csv;*.txt", Title = "Woche aus Tabelle" })
+            using (var d = new OpenFileDialog { Filter = T("Tabelle (*.xlsx;*.csv;*.txt)|*.xlsx;*.csv;*.txt"), Title = T("Woche aus Tabelle") })
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 int n = 0;
@@ -2151,13 +2422,14 @@ namespace XifezApp
             Open(g, "Animationen", m, w, y + 2 * gap, n + " von " + Acts.Names.Length);
             Open(g, "Seiten", m, w, y + 3 * gap, "");
             Open(g, "Browser", m, w, y + 4 * gap, Bridge.Connected ? "verbunden" : "");
+            Pick(g, "Sprache", m, w, y + 5 * gap, Tx.En ? "English" : "Deutsch", delegate { Tx.En = !Tx.En; Settings.Set("sprache", Tx.En ? "en" : "de"); Relabel(); });
             if (File.Exists(Zeiten.EtsikExe))
-                Toggle(g, "Etsik-Fokus mitschalten", m, w, y + 5 * gap, Guard.Flag("etsik"), delegate { Guard.Flip("etsik"); Guard.Refresh(); });
+                Toggle(g, "Etsik-Fokus mitschalten", m, w, y + 6 * gap, Guard.Flag("etsik"), delegate { Guard.Flip("etsik"); Guard.Refresh(); });
             else if (Settings.Int("geoeffnet", 0) <= 5)
             {
                 // die ersten paar Male: leise Hinweis auf die andere App
                 var r = new Rectangle(m, ClientSize.Height - S(44), w - 2 * m, S(30));
-                TextRenderer.DrawText(g, "Auch von loaleo: Etsik, für einen ruhigen Laptop ›", Theme.Small, r,
+                Draw(g, "Auch von loaleo: Etsik, für einen ruhigen Laptop ›", Theme.Small, r,
                     Add("etsik", r, delegate { Web("https://github.com/loaxleo/Etsik#readme"); }) ? Theme.P.Text : Theme.P.Muted, Mid);
             }
         }
@@ -2209,8 +2481,8 @@ namespace XifezApp
             int y = S(60), tw = w - 2 * m;
             for (int i = 0; i < lines.Length; i++)
             {
-                int h = TextRenderer.MeasureText(g, lines[i], Theme.Small, new Size(tw, 1000), wrap).Height;
-                TextRenderer.DrawText(g, lines[i], Theme.Small, new Rectangle(m, y, tw, h + S(2)), i == 0 ? p.Text : p.Muted, wrap);
+                int h = Measure(g, lines[i], Theme.Small, new Size(tw, 1000), wrap).Height;
+                Draw(g, lines[i], Theme.Small, new Rectangle(m, y, tw, h + S(2)), i == 0 ? p.Text : p.Muted, wrap);
                 y += h + S(i == 0 ? 10 : 6);
             }
             if (!Bridge.Connected) Link(g, "Los", new Rectangle(m, ClientSize.Height - S(50), w - 2 * m, S(40)), ExtStart, true);
@@ -2251,7 +2523,7 @@ namespace XifezApp
                 bool h = Add("v" + i, r, delegate { Guard.Demo(Screen.FromControl(this).Bounds, n); });
                 using (var b = new SolidBrush(h ? p.Accent : p.Muted))
                     g.FillPolygon(b, new[] { new PointF(m, y - S(5)), new PointF(m + S(9), y), new PointF(m, y + S(5)) });
-                TextRenderer.DrawText(g, Acts.Names[i], h ? Theme.Bold : Theme.Normal, new Rectangle(m + S(20), r.Y, r.Width - S(20), r.Height), p.Text, Lft);
+                Draw(g, Acts.Names[i], h ? Theme.Bold : Theme.Normal, new Rectangle(m + S(20), r.Y, r.Width - S(20), r.Height), p.Text, Lft);
                 Add("w" + i, new Rectangle(w - m - S(46), y - S(13), S(52), S(27)), delegate { Guard.FlipAct(n); });
                 Switch(g, w - m, y, Guard.ActOn(i));
             }
@@ -2273,11 +2545,11 @@ namespace XifezApp
             Rectangle tb = new Rectangle(box.X + S(10), box.Y + (box.Height - th) / 2, box.Width - S(20), th);
             if (typer.Bounds != tb) typer.Bounds = tb;
             var plus = new Rectangle(box.Right, box.Y, w - m + S(10) - box.Right, box.Height);
-            TextRenderer.DrawText(g, "+", Theme.Title, plus, Add("plus", plus, AddTyped) ? p.Text : p.Muted, Mid);
+            Draw(g, "+", Theme.Title, plus, Add("plus", plus, AddTyped) ? p.Text : p.Muted, Mid);
 
             List<string> recent = Guard.Recent();
             int y = S(122);
-            if (recent.Count == 0) TextRenderer.DrawText(g, "Noch nichts geschlossen", Theme.Normal, new Rectangle(m, y - S(20), w - 2 * m, S(40)), p.Muted, Lft);
+            if (recent.Count == 0) Draw(g, "Noch nichts geschlossen", Theme.Normal, new Rectangle(m, y - S(20), w - 2 * m, S(40)), p.Muted, Lft);
             foreach (string host in recent) { SiteRow(g, host, m, w, y); y += S(44); }
             int bottom = ClientSize.Height - S(50);
             Link(g, "Offene Fenster", new Rectangle(m, bottom, w / 2 - m, S(40)), FindOpen, true);
@@ -2291,7 +2563,7 @@ namespace XifezApp
             List<string> list = Guard.LoadSites().Exempt;
             int y = S(76);
             if (list.Count == 0)
-                TextRenderer.DrawText(g, "Nichts ausgenommen. Mit «−» bei einer Seite zählt sie nie mehr.", Theme.Small,
+                Draw(g, "Nichts ausgenommen. Mit «−» bei einer Seite zählt sie nie mehr.", Theme.Small,
                     new Rectangle(m, S(60), w - 2 * m, S(48)), p.Muted, TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
             foreach (string host in list)
             {
@@ -2301,7 +2573,7 @@ namespace XifezApp
                 if (Add(id, r, delegate { Guard.Exempt(site, false); }))
                     using (GraphicsPath q = Theme.Round(r, S(12))) using (var b = new SolidBrush(down == id ? p.FaceOn : p.Face)) g.FillPath(b, q);
                 Label(g, site, m, y, w - 2 * m - S(90), false);
-                TextRenderer.DrawText(g, "zurückholen", Theme.Small, new Rectangle(w - m - S(90), y - S(20), S(90), S(40)), p.Muted, Rgt);
+                Draw(g, "zurückholen", Theme.Small, new Rectangle(w - m - S(90), y - S(20), S(90), S(40)), p.Muted, Rgt);
                 y += S(44);
             }
             Link(g, "Alle Seiten", new Rectangle(m, ClientSize.Height - S(50), w - 2 * m, S(40)), delegate
@@ -2326,11 +2598,11 @@ namespace XifezApp
                 if (want == kind) Say("Steht in «Alle Seiten» als Gruppe", 5);    // z. B. von "uni-*" erlaubt
             }))
                 using (GraphicsPath q = Theme.Round(r, S(12))) using (var b = new SolidBrush(down == id ? p.FaceOn : p.Face)) g.FillPath(b, q);
-            int icon = w - m - S(24), tw = TextRenderer.MeasureText(g, what, Theme.Small, Size.Empty, Base).Width + S(2);
-            TextRenderer.DrawText(g, what, Theme.Small, new Rectangle(icon - S(8) - tw, y - S(20), tw, S(40)), open ? p.Muted : p.Text, Rgt);
+            int icon = w - m - S(24), tw = Measure(g, what, Theme.Small, Size.Empty, Base).Width + S(2);
+            Draw(g, what, Theme.Small, new Rectangle(icon - S(8) - tw, y - S(20), tw, S(40)), open ? p.Muted : p.Text, Rgt);
             // "−": zaehlt nie mehr (falsch erkannt, falsche Gruppe)
             var minus = new Rectangle(m - S(10), y - S(20), S(30), S(40));
-            TextRenderer.DrawText(g, "−", Theme.Title, minus, Add("x" + site, minus, delegate { Guard.Exempt(site, true); if (this.open != null) this.open.Remove(site); }) ? p.Text : p.Muted, Mid);
+            Draw(g, "−", Theme.Title, minus, Add("x" + site, minus, delegate { Guard.Exempt(site, true); if (this.open != null) this.open.Remove(site); }) ? p.Text : p.Muted, Mid);
             Label(g, site, m + S(18), y, icon - S(34) - tw - m, false);
             if (!open && mini != null) g.DrawImageUnscaled(mini, icon, y - S(12));
             else if (open)
@@ -2372,8 +2644,8 @@ namespace XifezApp
         void OpenPage(Graphics g, int m, int w)
         {
             Palette p = Theme.P;
-            if (open == null) { TextRenderer.DrawText(g, "Sucht …", Theme.Normal, new Rectangle(m, S(56), w - 2 * m, S(40)), p.Muted, Lft); return; }
-            if (open.Count == 0) { TextRenderer.DrawText(g, "Keine Seite offen", Theme.Normal, new Rectangle(m, S(56), w - 2 * m, S(40)), p.Muted, Lft); return; }
+            if (open == null) { Draw(g, "Sucht …", Theme.Normal, new Rectangle(m, S(56), w - 2 * m, S(40)), p.Muted, Lft); return; }
+            if (open.Count == 0) { Draw(g, "Keine Seite offen", Theme.Normal, new Rectangle(m, S(56), w - 2 * m, S(40)), p.Muted, Lft); return; }
             int y = S(76);
             foreach (string host in open)
             {
@@ -2442,15 +2714,7 @@ namespace XifezApp
             base.OnMouseUp(e);
         }
 
-        protected override void OnKeyDown(KeyEventArgs e)
-        {
-            if (e.KeyCode == Keys.Escape) { if (page == "") Close(); else GoBack(); }
-            else if (page == "" && e.KeyCode == Keys.D1) { Guard.TogglePomodoro(); Invalidate(); }
-            else if (page == "" && e.KeyCode == Keys.D2) Go("Zeiten");
-            else if (page == "" && e.KeyCode == Keys.D3) Go("Mehr");
-            else if (page == "" && e.KeyCode == Keys.Space) { Guard.Click(); Invalidate(); }
-            base.OnKeyDown(e);
-        }
+        // keine Tastenkuerzel: alles per Klick, wie in Etsik
     }
 
     static class Program
