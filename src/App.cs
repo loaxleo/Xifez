@@ -27,7 +27,7 @@ namespace XifezApp
 {
     static class App
     {
-        public const string Version = "1.6.2";
+        public const string Version = "1.7.0";
         public const string Name = "Xifez";
         public const string Repo = "loaxleo/Xifez";
         public static readonly string Exe = Application.ExecutablePath;
@@ -127,6 +127,21 @@ namespace XifezApp
             }
             return IntPtr.Zero;
         }
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+
+        // alle sichtbaren Fenster mit Titel, ausser Xifez, vorderstes zuerst
+        public static List<IntPtr> Windows()
+        {
+            var r = new List<IntPtr>();
+            EnumWindows(delegate(IntPtr h, IntPtr l)
+            {
+                int cloaked;
+                if (IsWindowVisible(h) && !Mine(h) && Title(h).Length > 0 && !(DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0)) r.Add(h);
+                return r.Count < 40;
+            }, IntPtr.Zero);
+            return r;
+        }
         [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int max);
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -139,6 +154,7 @@ namespace XifezApp
         public static bool Beamer { get { try { uint p, m; return GetDisplayConfigBufferSizes(2, out p, out m) == 0 && p > 1; } catch (Exception) { return false; } } }
         [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
         [DllImport("dwmapi.dll")] public static extern int DwmFlush();
         [DllImport("user32.dll", SetLastError = true)]
@@ -254,6 +270,36 @@ namespace XifezApp
         {
             object p;
             return e.TryGetCurrentPattern(ValuePattern.Pattern, out p) ? ((ValuePattern)p).Current.Value : null;
+        }
+
+        // Seiten und Apps, die gerade offen sind: aktiver Tab jedes Browserfensters und bekannte Apps
+        public static List<string> OpenHosts()
+        {
+            var r = new List<string>();
+            Sites s = Guard.LoadSites();
+            foreach (IntPtr h in Native.Windows())
+            {
+                string process = ProcessName(h), title = Native.Title(h), host = null;
+                bool browser = Known.Contains(process);
+                bool store = process.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase) || process.Equals("WWAHost", StringComparison.OrdinalIgnoreCase);
+                if (!browser || !Sites.HasBrowserName(title)) host = s.AppHost(process, title, browser || store);
+                if (host == null && browser)
+                    try
+                    {
+                        AutomationElement best = null;
+                        double width = 0;
+                        foreach (AutomationElement e in Find(AutomationElement.FromHandle(h), ControlType.Edit))
+                        {
+                            System.Windows.Rect b = e.Current.BoundingRectangle;
+                            if (!b.IsEmpty && b.Width > width) { width = b.Width; best = e; }
+                        }
+                        if (best != null) host = Sites.Host(Value(best));
+                    }
+                    catch (Exception) { }
+                if (host != null && !r.Contains(host)) r.Add(host);
+                if (r.Count >= 8) break;
+            }
+            return r;
         }
 
         // Seite im Vordergrund oder null
@@ -821,11 +867,46 @@ namespace XifezApp
             }
         }
 
+        // Klick auf eine Seite: geht sofort zu -> geht nach x Min zu -> bleibt offen -> ...
+        // (Social Media = sofort, sonst die Zeit fuer andere Seiten; "nie" faellt aus der Runde)
+        public static Kind Next(string host)
+        {
+            Kind k = LoadSites().Of(host);
+            bool timed = Other[OtherIndex] >= 0;
+            Kind to = k == Kind.Social ? (timed ? Kind.Other : Kind.Allowed) : k == Kind.Other && timed ? Kind.Allowed : Kind.Social;
+            SetKind(host, to);
+            return LoadSites().Of(host);
+        }
+
+        public static void SetKind(string host, Kind k)
+        {
+            LoadSites();
+            lock (fileLock)
+            {
+                try
+                {
+                    List<string> l = Sites.SetAllowed(File.ReadAllLines(SitesFile, Encoding.UTF8), host, k == Kind.Allowed);
+                    l = Sites.SetSocial(l, host, k == Kind.Social);
+                    File.WriteAllLines(SitesFile, l.ToArray(), new UTF8Encoding(false));
+                }
+                catch (Exception ex) { App.Log("seite", ex); }
+            }
+        }
+
+        // eingetippt oder aus den offenen Fenstern: zuoberst in die Liste, neu dazu = geht sofort zu
+        public static void AddSite(string host)
+        {
+            if (LoadSites().Of(host) == Kind.Other) SetKind(host, Kind.Social);
+            Remember(host);
+        }
+
         // zuletzt geschlossene Seiten, neueste zuerst
         public static List<string> Recent()
         {
             return new List<string>(Settings.Get("zuletzt", "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries));
         }
+
+        public static void Keep(string host) { Remember(host); }
 
         static void Remember(string host)
         {
@@ -1326,6 +1407,8 @@ namespace XifezApp
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 30 };
         readonly Bitmap[] faces = new Bitmap[4];            // Augen offen ohne Pupillen, halb zu, fast zu, schlafend
         Bitmap mini;                                        // kleines Kreuz fuer die Seitenliste
+        readonly TextBox typer = new TextBox();
+        List<string> open;                                  // gerade offene Seiten, null = sucht noch
         double lookX, lookY;                                // Blick, -1 bis 1
         readonly NotifyIcon tray = new NotifyIcon();
         string page = "", hover, down, version = "v" + App.Version, lastState, lastHint;
@@ -1366,6 +1449,17 @@ namespace XifezApp
             tray.ContextMenuStrip.Opening += delegate { wake.Checked = Guard.Awake; pomo.Checked = Guard.Pomo; };
             tray.ContextMenuStrip.Items.Add("Beenden", null, delegate { quit = true; Close(); });
             tray.Visible = true;
+
+            // Seite eintippen (nur auf "Seiten" sichtbar)
+            typer.BorderStyle = BorderStyle.None;
+            typer.Font = Theme.Normal;
+            typer.Visible = false;
+            typer.KeyDown += delegate(object o, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; AddTyped(); }
+            };
+            typer.HandleCreated += delegate { Native.SendMessage(typer.Handle, 0x1501, (IntPtr)1, "Seite eintippen, z. B. tiktok.com"); };   // grauer Hinweis
+            Controls.Add(typer);
 
             Guard.Say = delegate(string t) { OnUi(delegate { ShowNotice(new Notice(t, "", Open)); }); };
             Guard.Closed = delegate(Page q) { OnUi(delegate { Offer(q); }); };
@@ -1691,6 +1785,7 @@ namespace XifezApp
                 {
                     case "Zeiten": Times(g, m, w); break;
                     case "Kalender": CalendarPage(g, m, w); break;
+                    case "Offene Fenster": OpenPage(g, m, w); break;
                     case "Mehr": More(g, m, w); break;
                     case "Wo": Where(g, m, w); break;
                     case "Wie streng": Strict(g, m, w); break;
@@ -1743,13 +1838,20 @@ namespace XifezApp
                 }
         }
 
-        void Go(string name) { page = name; hover = null; Invalidate(); }
+        void Go(string name)
+        {
+            page = name; hover = null;
+            typer.Visible = name == "Seiten";
+            if (name != "Seiten") { typer.Text = ""; ActiveControl = null; }
+            Invalidate();
+        }
 
         void GoBack()
         {
             switch (page)
             {
                 case "Wo": case "Wie streng": case "Animationen": case "Seiten": Go("Mehr"); break;
+                case "Offene Fenster": Go("Seiten"); break;
                 case "Kalender": Go("Zeiten"); break;
                 default: Go(""); break;
             }
@@ -2004,37 +2106,102 @@ namespace XifezApp
             Choice(g, "Reihenfolge", m, w, S(338), Guard.Flag("steigerung") ? "immer fieser" : "zufällig", delegate { Guard.Flip("steigerung"); });
         }
 
+        // Eintippen oder ein offenes Fenster waehlen; Klick auf eine Zeile wechselt:
+        // geht sofort zu -> geht nach x Min zu -> bleibt offen
         void SitesPage(Graphics g, int m, int w)
         {
             Palette p = Theme.P;
-            Sites s = Guard.LoadSites();
-            int y = S(76);
+            // Eingabefeld oben, mit "+" daneben
+            var box = new Rectangle(m - S(10), S(56), w - 2 * m - S(24), S(36));
+            using (GraphicsPath q = Theme.Round(box, S(12))) using (var b = new SolidBrush(p.Face)) g.FillPath(b, q);
+            if (typer.BackColor != p.Face) typer.BackColor = p.Face;
+            if (typer.ForeColor != p.Text) typer.ForeColor = p.Text;
+            int th = typer.PreferredHeight;
+            Rectangle tb = new Rectangle(box.X + S(10), box.Y + (box.Height - th) / 2, box.Width - S(20), th);
+            if (typer.Bounds != tb) typer.Bounds = tb;
+            var plus = new Rectangle(box.Right, box.Y, w - m + S(10) - box.Right, box.Height);
+            TextRenderer.DrawText(g, "+", Theme.Title, plus, Add("plus", plus, AddTyped) ? p.Text : p.Muted, Mid);
+
             List<string> recent = Guard.Recent();
+            int y = S(122);
             if (recent.Count == 0) TextRenderer.DrawText(g, "Noch nichts geschlossen", Theme.Normal, new Rectangle(m, y - S(20), w - 2 * m, S(40)), p.Muted, Lft);
-            foreach (string host in recent)
-            {
-                string site = host;
-                // Kreuz = geht zu, Haken = bleibt offen; Klick auf die Zeile wechselt
-                Kind kind = s.Of(site);
-                int limit = kind == Kind.Social ? Guard.Social[Guard.SocialIndex] : Guard.Other[Guard.OtherIndex];
-                bool allowed = kind == Kind.Allowed, open = allowed || limit < 0;
-                string id = "s" + site, what = open ? "bleibt offen" : limit < 60 ? "geht sofort zu" : "geht nach " + Limit(limit) + " zu";
-                var r = new Rectangle(m - S(10), y - S(20), w - 2 * m + S(20), S(40));
-                if (Add(id, r, delegate { Guard.Allow(site, !allowed); }))
-                    using (GraphicsPath q = Theme.Round(r, S(12))) using (var b = new SolidBrush(down == id ? p.FaceOn : p.Face)) g.FillPath(b, q);
-                int icon = w - m - S(24), tw = TextRenderer.MeasureText(g, what, Theme.Small, Size.Empty, Base).Width + S(2);
-                TextRenderer.DrawText(g, what, Theme.Small, new Rectangle(icon - S(8) - tw, y - S(20), tw, S(40)), open ? p.Muted : p.Text, Rgt);
-                Label(g, site, m, y, icon - S(16) - tw - m, false);
-                if (!open && mini != null) g.DrawImageUnscaled(mini, icon, y - S(12));
-                else if (open)
-                    using (var pen = new Pen(p.Muted, 2f * Theme.Scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                        g.DrawLines(pen, new[] { new PointF(icon + S(6), y + S(0.5f)), new PointF(icon + S(10.5f), y + S(5)), new PointF(icon + S(18), y - S(5)) });
-                y += S(44);
-            }
-            Link(g, "Alle Seiten", new Rectangle(w / 2 - S(60), ClientSize.Height - S(50), S(120), S(40)), delegate
+            foreach (string host in recent) { SiteRow(g, host, m, w, y); y += S(44); }
+            int bottom = ClientSize.Height - S(50);
+            Link(g, "Offene Fenster", new Rectangle(m, bottom, w / 2 - m, S(40)), FindOpen, true);
+            Link(g, "Alle Seiten", new Rectangle(w / 2, bottom, w / 2 - m, S(40)), delegate
             {
                 try { Process.Start("notepad.exe", "\"" + Guard.SitesFile + "\""); } catch (Exception ex) { App.Log("liste", ex); }
-            }, true);
+            }, false);
+        }
+
+        // eine Seite: Name, was mit ihr passiert, Kreuz oder Haken; Klick wechselt
+        void SiteRow(Graphics g, string site, int m, int w, int y)
+        {
+            Palette p = Theme.P;
+            Kind kind = Guard.LoadSites().Of(site);
+            int limit = kind == Kind.Social ? Guard.Social[Guard.SocialIndex] : Guard.Other[Guard.OtherIndex];
+            bool open = kind == Kind.Allowed || limit < 0;
+            string id = "s" + site, what = open ? "bleibt offen" : limit < 60 ? "geht sofort zu" : "geht nach " + Limit(limit) + " zu";
+            var r = new Rectangle(m - S(10), y - S(20), w - 2 * m + S(20), S(40));
+            if (Add(id, r, delegate
+            {
+                if (page == "Offene Fenster") Guard.Keep(site);         // gewaehlt: kommt in die Liste unter "Seiten"
+                Kind want = Guard.Next(site);
+                if (want == kind) Say("Steht in «Alle Seiten» als Gruppe", 5);    // z. B. von "uni-*" erlaubt
+            }))
+                using (GraphicsPath q = Theme.Round(r, S(12))) using (var b = new SolidBrush(down == id ? p.FaceOn : p.Face)) g.FillPath(b, q);
+            int icon = w - m - S(24), tw = TextRenderer.MeasureText(g, what, Theme.Small, Size.Empty, Base).Width + S(2);
+            TextRenderer.DrawText(g, what, Theme.Small, new Rectangle(icon - S(8) - tw, y - S(20), tw, S(40)), open ? p.Muted : p.Text, Rgt);
+            Label(g, site, m, y, icon - S(16) - tw - m, false);
+            if (!open && mini != null) g.DrawImageUnscaled(mini, icon, y - S(12));
+            else if (open)
+                using (var pen = new Pen(p.Muted, 2f * Theme.Scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    g.DrawLines(pen, new[] { new PointF(icon + S(6), y + S(0.5f)), new PointF(icon + S(10.5f), y + S(5)), new PointF(icon + S(18), y - S(5)) });
+        }
+
+        void AddTyped()
+        {
+            string host = Sites.Typed(typer.Text);
+            if (host == null) { if (typer.Text.Trim().Length > 0) Say("Keine Seite erkannt", 4); return; }
+            Guard.AddSite(host);
+            typer.Text = "";
+            Invalidate();
+        }
+
+        // offene Fenster lesen dauert einen Moment: im Hintergrund
+        void FindOpen()
+        {
+            open = null;
+            Go("Offene Fenster");
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                List<string> found;
+                try
+                {
+                    // Bedienungshilfen brauchen einen eigenen Thread ohne Fenster
+                    found = new List<string>();
+                    var t = new Thread(delegate() { try { found = Browser.OpenHosts(); } catch (Exception ex) { App.Log("offen", ex); } });
+                    t.SetApartmentState(ApartmentState.MTA);
+                    t.Start();
+                    t.Join(15000);
+                }
+                catch (Exception ex) { App.Log("offen", ex); found = new List<string>(); }
+                OnUi(delegate { open = found; Invalidate(); });
+            });
+        }
+
+        void OpenPage(Graphics g, int m, int w)
+        {
+            Palette p = Theme.P;
+            if (open == null) { TextRenderer.DrawText(g, "Sucht …", Theme.Normal, new Rectangle(m, S(56), w - 2 * m, S(40)), p.Muted, Lft); return; }
+            if (open.Count == 0) { TextRenderer.DrawText(g, "Keine Seite offen", Theme.Normal, new Rectangle(m, S(56), w - 2 * m, S(40)), p.Muted, Lft); return; }
+            int y = S(76);
+            foreach (string host in open)
+            {
+                if (y > ClientSize.Height - S(40)) break;
+                SiteRow(g, host, m, w, y);
+                y += S(44);
+            }
         }
 
         // --- Maus und Tasten ----------------------------------------------------------

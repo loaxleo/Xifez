@@ -11,6 +11,7 @@
 - **Wie streng:** Social Media und Spieleseiten sofort, andere Seiten nach 3 Minuten, beides einstellbar
 - **Animationen:** sieben Farben, drei Grössen, acht Aktionen, zufällig oder immer fieser
 - **Auch Apps:** schliesst Instagram, Netflix, Snapchat, Discord und Co. als Desktop-App; andere Programme bleiben unberührt
+- **Seiten:** eintippen oder aus den offenen Fenstern wählen; ein Klick wechselt zwischen «geht sofort zu», «geht nach x Min zu» und «bleibt offen»
 - **Falsch geschlossen?** Klick auf «Doch wichtig»: Die Seite geht wieder auf und bleibt erlaubt
 - Brave, Chrome, Edge, Firefox, Vivaldi, Opera; waagrechte und senkrechte Tabs, auch eingeklappt
 - Alles bleibt auf dem PC. Ins Internet gehen nur die Suche nach Updates und, falls verbunden, der Kalender

@@ -162,6 +162,17 @@ namespace XifezApp
         // Seite in [Erlaubt] eintragen oder streichen, der Rest der Datei bleibt, wie er ist
         public static List<string> SetAllowed(IEnumerable<string> lines, string host, bool on)
         {
+            return SetIn(lines, "[erlaubt", "[Erlaubt]", host, on, false);
+        }
+
+        // Seite in [Social Media] eintragen oder streichen; beim Streichen auch die Hauptadresse (m.youtube.com -> youtube.com)
+        public static List<string> SetSocial(IEnumerable<string> lines, string host, bool on)
+        {
+            return SetIn(lines, "[social", "[Social Media]", host, on, true);
+        }
+
+        static List<string> SetIn(IEnumerable<string> lines, string section, string header, string host, bool on, bool parents)
+        {
             var r = new List<string>();
             bool inside = false, done = false;
             foreach (string raw in lines)
@@ -169,16 +180,28 @@ namespace XifezApp
                 string l = raw.Trim().ToLowerInvariant();
                 if (l.StartsWith("["))
                 {
-                    inside = l.StartsWith("[erlaubt");
+                    inside = l.StartsWith(section);
                     r.Add(raw);
                     if (inside && on && !done) { r.Add(host); done = true; }
                     continue;
                 }
-                if (inside && l.Length > 0 && l[0] != '#' && (Host(l) ?? l) == host) continue;
+                if (inside && l.Length > 0 && l[0] != '#' && l.IndexOf('*') < 0)
+                {
+                    string d = Host(l) ?? l;
+                    if (d == host || (parents && !on && host.EndsWith("." + d, StringComparison.Ordinal))) continue;
+                }
                 r.Add(raw);
             }
-            if (on && !done) { r.Add("[Erlaubt]"); r.Add(host); }
+            if (on && !done) { r.Add(header); r.Add(host); }
             return r;
+        }
+
+        // "tiktok", "www.tiktok.com/@x" -> "tiktok.com"; null, wenn es keine Seite ist
+        public static string Typed(string text)
+        {
+            string t = (text ?? "").Trim();
+            if (t.Length == 0) return null;
+            return Host(t) ?? (t.IndexOf('.') < 0 && t.IndexOf(' ') < 0 ? Host(t + ".com") : null);
         }
     }
 
